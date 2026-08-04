@@ -19,15 +19,22 @@
     }
   }
   &__breadcrumbs {
+    .fontBody();
+    color: @TextBody;
     margin-bottom: 16px;
     @media @desktop {
       margin-bottom: 24px;
     }
     span {
-      color: @TextDisabled;
+      color: @TextBody;
+
       &.active {
-        color: @ButtonPrimary;
+        .fontHeader();
+        color: @TextHeading;
       }
+    }
+    a {
+      color: @TextBody;
     }
   }
   .back-top {

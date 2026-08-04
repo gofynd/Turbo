@@ -8,11 +8,61 @@ import "@gofynd/theme-template/components/core/fy-button/fy-button.css";
 import FyDatePicker from "@gofynd/theme-template/components/date-picker/fy-date-picker/fy-date-picker";
 import "@gofynd/theme-template/components/date-picker/fy-date-picker/fy-date-picker.css";
 import styles from "./profile-details-form.less";
+import ProfileMobileNumberInput from "./profile-mobile-number-input";
 import RadioIcon from "../../assets/images/radio";
-import { convertISOToDDMMYYYY, convertDDMMYYYYToISO } from "../../helper/utils";
-import { validateName } from "../../helper/utils";
+import {
+  convertISOToDDMMYYYY,
+  convertDDMMYYYYToISO,
+  validateName,
+} from "../../helper/utils";
 
-function ProfileDetailsForm({ userData, onSave, isLoading }) {
+const parseMobileNumber = (mobileNumber, fallbackCountryCode = "91") => {
+  const normalizedFallbackCountryCode =
+    fallbackCountryCode?.toString().replace("+", "") || "91";
+
+  if (!mobileNumber) {
+    return {
+      countryCode: normalizedFallbackCountryCode,
+      mobile: "",
+      isValidNumber: false,
+    };
+  }
+
+  if (typeof mobileNumber === "object") {
+    return {
+      countryCode:
+        mobileNumber.countryCode?.toString().replace("+", "") ||
+        mobileNumber.country_code?.toString().replace("+", "") ||
+        normalizedFallbackCountryCode,
+      mobile:
+        mobileNumber.mobile?.toString() || mobileNumber.phone?.toString() || "",
+      isValidNumber: mobileNumber.isValidNumber ?? true,
+    };
+  }
+
+  const phoneMatch = mobileNumber.toString().match(/^\+?(\d+)\s*(.+)$/);
+  if (phoneMatch) {
+    return {
+      countryCode: phoneMatch[1],
+      mobile: phoneMatch[2].trim(),
+      isValidNumber: true,
+    };
+  }
+
+  return {
+    countryCode: normalizedFallbackCountryCode,
+    mobile: mobileNumber.toString().trim(),
+    isValidNumber: true,
+  };
+};
+
+function ProfileDetailsForm({
+  userData,
+  onSave,
+  isLoading,
+  countryCode = "91",
+  syncedMobileNumber = null,
+}) {
   const { t } = useGlobalTranslation("translation");
 
   // Check if email and phone are verified
@@ -88,30 +138,51 @@ function ProfileDetailsForm({ userData, onSave, isLoading }) {
     () => ({
       firstName: userData?.firstName || "",
       lastName: userData?.lastName || "",
-      mobileNumber: userData?.mobileNumber || "",
+      mobileNumber: parseMobileNumber(userData?.mobileNumber, countryCode),
       email: userData?.email || "",
       gender: userData?.gender || "male",
       dob: userData?.dob ? convertISOToDDMMYYYY(userData.dob) : "",
     }),
-    [userData]
+    [userData, countryCode]
   );
+  // Persisted contact identifiers are read-only in this form by design (email
+  // follows the same pattern below). Existing numbers are managed on the profile
+  // Phone page (add with OTP / delete / set primary); only users without a saved
+  // number can add one here, which triggers OTP verification on save. The country
+  // dropdown is disabled alongside to keep the country code consistent with the
+  // read-only number.
+  const hasExistingMobileNumber = !!defaultValues.mobileNumber?.mobile;
 
   const {
     handleSubmit,
     control,
     formState: { errors },
     reset,
+    setValue,
   } = useForm({ defaultValues });
 
   useEffect(() => {
     reset(defaultValues);
   }, [defaultValues, reset]);
 
+  useEffect(() => {
+    if (!syncedMobileNumber) return;
+
+    setValue(
+      "mobileNumber",
+      parseMobileNumber(syncedMobileNumber, countryCode),
+      {
+        shouldDirty: true,
+        shouldValidate: true,
+      }
+    );
+  }, [countryCode, setValue, syncedMobileNumber]);
+
   const formatDobValue = (value) => {
     if (typeof value === "string" && value.includes("T")) {
       return convertISOToDDMMYYYY(value) || "";
     }
-    if (value instanceof Date && !isNaN(value.getTime())) {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
       // Extract local date components directly to avoid timezone shift issues
       const day = String(value.getDate()).padStart(2, "0");
       const month = String(value.getMonth() + 1).padStart(2, "0");
@@ -208,13 +279,7 @@ function ProfileDetailsForm({ userData, onSave, isLoading }) {
 
         <div className={styles.formRow}>
           <div
-            className={
-              styles.formField +
-              " " +
-              styles.inputWrapper +
-              " " +
-              styles.datePickerWrapper
-            }
+            className={`${styles.formField} ${styles.inputWrapper} ${styles.datePickerWrapper}`}
           >
             <Controller
               name="dob"
@@ -255,22 +320,42 @@ function ProfileDetailsForm({ userData, onSave, isLoading }) {
             <Controller
               name="mobileNumber"
               control={control}
-              rules={{ required: "Mobile number is required" }}
+              rules={{
+                validate: (value) => {
+                  if (!value?.mobile?.trim()) {
+                    return "Mobile number is required";
+                  }
+                  if (value?.isValidNumber === false) {
+                    return "Please enter a valid mobile number";
+                  }
+                  return true;
+                },
+              }}
               render={({ field }) => (
                 <div
-                  className={`${styles.inputWrapper} ${isPhoneVerified ? styles.verifiedField : ""}`}
+                  className={`${styles.inputWrapper} ${styles.mobileNumberWrapper} ${isPhoneVerified ? styles.verifiedField : ""}`}
                 >
-                  <FyInput
-                    {...field}
+                  <ProfileMobileNumberInput
+                    name={field.name}
+                    mobile={field.value?.mobile || ""}
+                    countryCode={field.value?.countryCode || countryCode}
+                    onChange={field.onChange}
                     label="Mobile Number"
-                    labelVariant="floating"
-                    labelClassName={styles.inputLabel}
+                    isRequired
+                    showAsOptional={false}
+                    error={errors.mobileNumber}
+                    disable={isPhoneVerified}
+                    allowDropdown={!hasExistingMobileNumber && !isPhoneVerified}
                     inputClassName={`${styles.inputField} ${isPhoneVerified ? styles.verifiedInput : ""}`}
-                    inputVariant="outlined"
-                    error={!!errors.mobileNumber}
-                    errorMessage={errors.mobileNumber?.message}
-                    readOnly={!!userData?.mobileNumber}
-                    disabled={isPhoneVerified}
+                    containerClassName={styles.mobileInputContainer}
+                    inputContainerClassName={styles.mobilePhoneInput}
+                    labelClassName={styles.inputLabel}
+                    inputProps={{
+                      ref: field.ref,
+                      onBlur: field.onBlur,
+                      readOnly: hasExistingMobileNumber,
+                    }}
+                    height="48px"
                   />
                   {isPhoneVerified && (
                     <div className={styles.verifiedIcon}>
@@ -364,8 +449,12 @@ function ProfileDetailsForm({ userData, onSave, isLoading }) {
                   control={control}
                   render={({ field }) => (
                     <>
-                      <label className={styles.radioOption}>
+                      <label
+                        className={styles.radioOption}
+                        htmlFor="gender-male"
+                      >
                         <input
+                          id="gender-male"
                           type="radio"
                           value="male"
                           checked={field.value === "male"}
@@ -376,8 +465,12 @@ function ProfileDetailsForm({ userData, onSave, isLoading }) {
                         <span className={styles.radioLabel}>Male</span>
                       </label>
 
-                      <label className={styles.radioOption}>
+                      <label
+                        className={styles.radioOption}
+                        htmlFor="gender-female"
+                      >
                         <input
+                          id="gender-female"
                           type="radio"
                           value="female"
                           checked={field.value === "female"}
@@ -388,8 +481,12 @@ function ProfileDetailsForm({ userData, onSave, isLoading }) {
                         <span className={styles.radioLabel}>Female</span>
                       </label>
 
-                      <label className={styles.radioOption}>
+                      <label
+                        className={styles.radioOption}
+                        htmlFor="gender-unisex"
+                      >
                         <input
+                          id="gender-unisex"
                           type="radio"
                           value="unisex"
                           checked={field.value === "unisex"}

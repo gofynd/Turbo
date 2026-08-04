@@ -1285,7 +1285,7 @@
         "sections": [
           {
             "label": "Page Not Found",
-            "name": "not-found-page",
+            "name": "page-not-found",
             "predicate": {
               "route": {
                 "exact_url": "",

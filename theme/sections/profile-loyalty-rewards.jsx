@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { useGlobalTranslation } from "fdk-core/utils";
 import Breadcrumb from "../components/breadcrumb/breadcrumb";
 import styles from "../styles/canvas-profile.less";
+import ProfileLoyaltyPointsEmpty from "../assets/images/profile-loyalty-points-empty.svg";
 
 export function Component({ props, globalConfig }) {
   const { t } = useGlobalTranslation("translation");
@@ -30,7 +31,8 @@ export function Component({ props, globalConfig }) {
       <div
         className={`${styles.emptyProfileState} loyalty-rewards-empty-state`}
       >
-        {loyaltyNotConfiguredMessage}
+        <ProfileLoyaltyPointsEmpty className={styles.emptyProfileStateIcon} />
+        <div>{loyaltyNotConfiguredMessage}</div>
       </div>
     </div>
   );

@@ -3,12 +3,16 @@
 .breadcrumbs {
   margin: 0 0 24px;
   .fontBody();
+  color: @TextBody;
 
-  span {
-    color: @TextDisabled;
-    // &.active {
-    //   color: @ButtonPrimary;
-    // }
+  span,
+  a {
+    color: @TextBody;
+  }
+
+  .active {
+    .fontHeader();
+    color: @TextHeading;
   }
 
   @media @tablet {

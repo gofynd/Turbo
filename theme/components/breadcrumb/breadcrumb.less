@@ -3,12 +3,19 @@
 .breadcrumbs {
   font-size: 12px;
   line-height: 16px;
-  color: @TextSecondary;
+  .fontBody();
+  color: @TextBody;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-bottom: 16px;
 
-  span {
-    color: @TextSecondary;
+  span,
+  a {
+    color: @TextBody;
+  }
+
+  .active {
+    .fontHeader();
+    color: @TextHeading;
   }
 }

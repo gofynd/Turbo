@@ -6,7 +6,7 @@ function Modal({
   isCancelable = true,
   childHandleFocus = false,
   modalType = "",
-  closeDialog,
+  closeDialog = () => {},
   children,
   dataModalType,
 }) {
@@ -42,6 +42,7 @@ function Modal({
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (
+        isCancelable &&
         modalContainerRef.current &&
         !modalContainerRef.current.contains(event.target)
       ) {
@@ -52,7 +53,7 @@ function Modal({
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [closeDialog]);
+  }, [isCancelable, closeDialog]);
 
   return (
     isOpen && (

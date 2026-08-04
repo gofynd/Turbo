@@ -6,9 +6,13 @@
   gap: 12px;
   padding: 12px;
   border-radius: 4px;
-  border: 1px solid @OverlayPopupDividerStroke;
+  border: 1px solid @OverlayPopupHighlightColor;
   background: @White;
   box-sizing: border-box;
+
+  &:hover {
+    background: @HighlightColor;
+  }
 
   @media @mobile {
     width: 100%;
@@ -17,11 +21,13 @@
 }
 
 .addressCardDefault {
-  border-color: @UserAlertButtonLink;
+  border-color: @DividerStokes;
+  background: transparent;
 }
 
 .addressCardOther {
-  border-color: @OverlayPopupDividerStroke;
+  border-color: @DividerStokes;
+  background: transparent;
 }
 
 .addressContent {
@@ -121,15 +127,19 @@
   width: 18px;
   height: 18px;
   display: block;
+  color: @TextBody;
+  fill: currentColor;
 
-  path {
-    fill: @UserAlertButtonLink;
+  [fill]:not([fill="none"]) {
+    fill: currentColor;
   }
 
-  svg {
-    path {
-      fill: @UserAlertButtonLink;
-    }
+  [stroke] {
+    stroke: currentColor;
+  }
+
+  [fill="none"] {
+    fill: none;
   }
 }
 

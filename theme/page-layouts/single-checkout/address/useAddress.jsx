@@ -324,7 +324,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     if (!addressCountryIso && selectedAddress?.country) {
       addressCountryIso =
         typeof selectedAddress.country === "object"
-          ? selectedAddress.country.iso2 || selectedAddress.country.meta?.country_code
+          ? selectedAddress.country?.iso2 || selectedAddress.country.meta?.country_code
           : selectedAddress.country;
     }
 
@@ -565,7 +565,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
       // If country is an object, extract iso2; if it's a string, use it directly
       addressCountryIso =
         typeof item.country === "object"
-          ? item.country.iso2 || item.country.meta?.country_code
+          ? item.country?.iso2 || item.country.meta?.country_code
           : item.country;
     }
 

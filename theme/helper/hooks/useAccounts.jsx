@@ -116,9 +116,14 @@ export const useAccounts = ({ fpi }) => {
     window.location.href = window.location.origin + finalUrl;
   };
 
-  const updateProfile = (data) => {
+  const updateProfile = (data, options = {}) => {
     // this.$store.dispatch(UPDATE_PROFILE, data);
     const id = window.APP_DATA.applicationID;
+    const {
+      refreshUserData = true,
+      preserveAuthState = false,
+      skipStoreUpdate = false,
+    } = options;
     const {
       registerToken,
       firstName,
@@ -164,7 +169,24 @@ export const useAccounts = ({ fpi }) => {
     const stateBeforeUpdate = fpi.store?.getState?.() || {};
     const wasLoggedInBefore = stateBeforeUpdate?.auth?.logged_in === true;
 
-    return fpi.executeGQL(UPDATE_PROFILE, payload).then(async (res) => {
+    const updateProfileQuery = preserveAuthState
+      ? UPDATE_PROFILE.replace(
+          "    success",
+          "    isUserLogin: success\n    success"
+        )
+      : UPDATE_PROFILE;
+
+    const executeOptions = skipStoreUpdate
+      ? { skipStoreUpdate: true }
+      : undefined;
+
+    const updateProfileRequest = fpi.executeGQL(
+      updateProfileQuery,
+      payload,
+      executeOptions
+    );
+
+    return updateProfileRequest.then(async (res) => {
       if (res?.errors) {
         throw res?.errors?.[0];
       }
@@ -180,18 +202,26 @@ export const useAccounts = ({ fpi }) => {
       if (updateProfileData?.user && currentUserData) {
         const updatedUserData = {
           ...currentUserData,
+          ...updateProfileData.user,
           user: updateProfileData.user,
-          first_name: updateProfileData.user.first_name,
-          last_name: updateProfileData.user.last_name,
-          gender: updateProfileData.user.gender,
         };
+        if (typeof fpi.setSliceData === "function") {
+          fpi.setSliceData("auth", {
+            ...stateAfterMutation?.auth,
+            logged_in: wasLoggedInBefore || loggedInAfterMutation,
+            user_fetched:
+              stateBeforeUpdate?.auth?.user_fetched ??
+              stateAfterMutation?.auth?.user_fetched,
+            user_data: updatedUserData,
+          });
+        }
         fpi.custom.setValue("user_Data", updatedUserData);
       }
 
       // CRITICAL: If user was logged in before but state is now false/undefined,
       // we MUST refresh USER_DATA_QUERY to restore the auth state
       // This ensures the header and other components see the correct loggedIn value
-      if (wasLoggedInBefore && !loggedInAfterMutation) {
+      if (refreshUserData && wasLoggedInBefore && !loggedInAfterMutation) {
         try {
           // The mutation cleared the auth state - restore it by refreshing user data
           const userDataResponse = await fpi.executeGQL(USER_DATA_QUERY);
@@ -217,7 +247,11 @@ export const useAccounts = ({ fpi }) => {
             );
           }
         }
-      } else if (wasLoggedInBefore && loggedInAfterMutation) {
+      } else if (
+        refreshUserData &&
+        wasLoggedInBefore &&
+        loggedInAfterMutation
+      ) {
         // Auth state is still true - refresh user data in background to keep it synced
         fpi.executeGQL(USER_DATA_QUERY).catch(() => {
           // Silently fail - auth state is already correct

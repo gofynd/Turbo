@@ -25,7 +25,7 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
   const includesIgnoreCase = (str = "", keyword = "") =>
     str?.toLowerCase()?.includes(keyword?.toLowerCase());
 
-  const fetchRefundModes = async () => {
+  const fetchRefundModes = async (quantity = null) => {
     const url = window.location.href;
     let match = url.match(/update\/(\d+)\/(return|cancel)/);
     let shipmentId = match?.[1];
@@ -38,7 +38,14 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
     const urlParams = new URLSearchParams(window.location.search);
     const bagId = Number(urlParams.get("selectedBagId"));
     const bag = shipmentDetails?.bags?.find((item) => item?.id === bagId);
-    const lineNumbers = bag ? [bag.line_number] : [];
+    const lineNumbers = bag
+      ? [
+          {
+            line_number: bag.line_number,
+            quantity: quantity !== null ? quantity : bag.quantity,
+          },
+        ]
+      : [];
     if (!shipmentId) {
       showSnackbar("Shipment ID is missing", "error");
       return;
@@ -53,13 +60,16 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
       });
 
       const { data } = res;
-      if (data?.getRefundModes?.refund_options) {
-        setRefundOptions(data.getRefundModes.refund_options);
-        setIsRefundConfigEnable(data?.getRefundModes?.is_refund_config_enabled);
-        setRefundBreakupSummary(data?.getRefundModes);
-        const upiOption = data?.getRefundModes?.refund_options?.find((item) =>
-          includesIgnoreCase(item.display_name, "upi")
+      if (data?.getRefundModesWithPriceBreakUp?.refund_options) {
+        setRefundOptions(data.getRefundModesWithPriceBreakUp.refund_options);
+        setIsRefundConfigEnable(
+          data?.getRefundModesWithPriceBreakUp?.is_refund_config_enabled
         );
+        setRefundBreakupSummary(data?.getRefundModesWithPriceBreakUp);
+        const upiOption =
+          data?.getRefundModesWithPriceBreakUp?.refund_options?.find((item) =>
+            includesIgnoreCase(item.display_name, "upi")
+          );
         const upiSuggestionList = upiOption?.suggested_list || [];
         setUpiSuggestionList(upiSuggestionList);
       } else {
@@ -127,7 +137,12 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
   useEffect(() => {
     if (!enabled) return;
     if (shipmentDetails?.order_id && shipmentDetails?.shipment_id) {
-      fetchRefundModes();
+      // Intentional: the quantity selector on the shipment-update page defaults to 1
+      // (updatedQty in profile-shipment-update-page.jsx), so the initial breakup must
+      // also be for quantity 1 to match the UI. Any quantity change immediately
+      // refetches via fetchRefundModes(qty). On the refund-order page there is no
+      // selectedBagId in the URL, so lineNumbers is empty and this argument is a no-op.
+      fetchRefundModes(1);
       FetchGetRefundBeneficiaries(
         shipmentDetails.order_id,
         shipmentDetails.shipment_id
@@ -145,6 +160,7 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
     isRefundConfigEnable,
     isRefundModesLoading,
     isRefundModesResolved,
+    fetchRefundModes,
   };
 };
 

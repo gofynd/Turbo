@@ -265,27 +265,55 @@ export async function refreshCurrentPageTheme({ fpi, router }) {
     latestRefreshToken += 1;
     const myToken = latestRefreshToken;
 
-    const response = await fpi.executeGQL(THEME_DATA, {
-      themeId: activeThemeId,
-      pageValue,
-      filters,
-      sectionPreviewHash,
-      company,
-      urlParams,
-    });
+    // Pass skipStoreUpdate so the THEME_DATA response handler does NOT auto-apply
+    // setthemePageDetail (which overwrites state.page). We apply the result
+    // ourselves below, but only after confirming the user has not navigated to a
+    // different page while this request was in flight. Without this guard, a page
+    // refresh triggered just before navigation (e.g. selecting an address on the
+    // cart page and immediately routing to checkout) can land last and clobber the
+    // destination page's data, rendering a blank screen.
+    const response = await fpi.executeGQL(
+      THEME_DATA,
+      {
+        themeId: activeThemeId,
+        pageValue,
+        filters,
+        sectionPreviewHash,
+        company,
+        urlParams,
+      },
+      { skipStoreUpdate: true }
+    );
 
+    // Drop this refresh if a newer refresh has started in the meantime.
     if (myToken !== latestRefreshToken) return;
 
     const pageDetail = response?.data?.theme?.theme_page_detail;
-    if (pageDetail) {
-      const currentAllPages = fpi.store.getState().theme?.allPages || {};
+    if (!pageDetail) return;
+
+    const currentAllPages = fpi.store.getState().theme?.allPages || {};
+
+    // If the user navigated to a different page while this request was in flight,
+    // only refresh the cache for the (now background) page. Applying it as the
+    // active page would overwrite the page the user is actually viewing and blank
+    // it out.
+    const activePageValue = fpi.getters.PAGE(fpi.store.getState())?.value;
+    if (activePageValue && activePageValue !== pageValue) {
       fpi.store.dispatch({
         type: "theme/setData",
         payload: {
           allPages: { ...currentAllPages, [pageValue]: pageDetail },
         },
       });
+      return;
     }
+
+    // Still on the same page: refresh the visible page. setthemePageDetail also
+    // updates allPages for this page value, so the cache stays in sync.
+    fpi.store.dispatch({
+      type: "theme/setthemePageDetail",
+      payload: pageDetail,
+    });
   } catch (error) {
     try {
       fpi.custom?.setValue?.("refreshCurrentPageThemeError", error);

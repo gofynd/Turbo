@@ -153,24 +153,24 @@
       ]
     },
     {
-      "type": "radio",
+      "type": "select",
       "id": "header_mega_menu",
       "category": "t:resource.common.header",
-      "label": "t:resource.settings_schema.header.switch_to_mega_menu",
+      "label": "t:resource.settings_schema.header.submenu_layout",
       "info": "t:resource.settings_schema.header.mega_menu_double_row_required",
-      "default": "t:resource.common.default",
+      "default": "default",
       "options": [
         {
-          "value": "t:resource.common.default",
-          "text": "t:resource.common.default_menu"
+          "value": "default",
+          "text": "t:resource.settings_schema.header.default_submenu"
         },
         {
           "value": "header_mega_menu",
-          "text": "t:resource.settings_schema.header.switch_to_mega_menu"
+          "text": "t:resource.settings_schema.header.extended_submenu"
         },
         {
           "value": "header_mega_menu_fullwidth",
-          "text": "t:resource.settings_schema.header.use_full_width_mega_menu",
+          "text": "t:resource.settings_schema.header.full_width_submenu",
           "info": "t:resource.settings_schema.header.use_full_width_mega_menu_info"
         }
       ]
@@ -465,8 +465,8 @@
       "id": "show_color_variants",
       "category": "t:resource.settings_schema.common.product_card_configuration",
       "default": false,
-      "label": "Display color variants",
-      "info": "Show color variant dots on product cards"
+      "label": "Display variants",
+      "info": "Show variant swatches on product cards (color dots or image thumbnails, based on each product's variant type)"
     },
     {
       "type": "select",
@@ -591,6 +591,17 @@
       "info": "t:resource.settings_schema.other_page_configuration.border_radius_for_button"
     },
     {
+      "type": "range",
+      "category": "t:resource.settings_schema.common.other_page_configuration",
+      "id": "item-image-border-radius",
+      "min": 0,
+      "max": 30,
+      "unit": "px",
+      "label": "t:resource.settings_schema.product_card_configuration.image_border_radius",
+      "default": 11,
+      "info": "t:resource.settings_schema.product_card_configuration.border_radius_for_image"
+    },
+    {
       "type": "header",
       "category": "t:resource.settings_schema.common.other_page_configuration",
       "value": "Configure Max Page Width"
@@ -638,7 +649,7 @@
     {
       "type": "select",
       "id": "carousel_controls_mobile",
-      "default": "none",
+      "default": "show_arrow",
       "category": "t:resource.settings_schema.common.other_page_configuration",
       "label": "t:resource.settings_schema.other_page_configuration.carousel_controls_mobile",
       "info": "t:resource.settings_schema.other_page_configuration.carousel_controls_mobile_info",
@@ -660,7 +671,7 @@
     {
       "type": "select",
       "id": "carousel_controls_desktop",
-      "default": "none",
+      "default": "show_arrow",
       "category": "t:resource.settings_schema.common.other_page_configuration",
       "label": "t:resource.settings_schema.other_page_configuration.carousel_controls_desktop",
       "info": "t:resource.settings_schema.other_page_configuration.carousel_controls_desktop_info",

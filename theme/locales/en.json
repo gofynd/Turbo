@@ -819,6 +819,9 @@
     "order_tracking": {
       "seo_description": "Track your order in real time. View status, delivery updates and history with your order ID or registered account."
     },
+    "order_status": {
+      "page_title": "Order Status"
+    },
     "verify_email": {
       "email_success": "Email Successfully Verified",
       "code_expired": "Code Expired / Invalid Request"

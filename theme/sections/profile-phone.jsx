@@ -9,6 +9,7 @@ import Breadcrumb from "../components/breadcrumb/breadcrumb";
 import PhonePage from "@gofynd/theme-template/pages/profile/phone";
 import "@gofynd/theme-template/pages/profile/phone/phone.css";
 import styles from "../styles/canvas-profile.less";
+import ProfileMyPhoneEmpty from "../assets/images/profile-my-phone-empty.svg";
 
 export function Component({ props, blocks, preset, globalConfig }) {
   const fpi = useFPI();
@@ -132,6 +133,7 @@ export function Component({ props, blocks, preset, globalConfig }) {
         verifyMobileOtp={handleVerifyOtp}
         resendOtp={handleResendOtp}
         countryCode={countryDetails?.phone_code?.replace("+", "")}
+        emptyStateIcon={<ProfileMyPhoneEmpty />}
       />
     </div>
   );

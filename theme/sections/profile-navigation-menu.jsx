@@ -2,7 +2,12 @@ import React, { Fragment, useState, useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { ALL_PROFILE_MENU } from "../helper/constant";
 import { FDKLink } from "fdk-core/components";
-import { useGlobalTranslation, useGlobalStore, useFPI } from "fdk-core/utils";
+import {
+  useGlobalTranslation,
+  useGlobalStore,
+  useFPI,
+  useNavigate,
+} from "fdk-core/utils";
 import { useAccounts, useThemeConfig } from "../helper/hooks";
 import { getConfigFromProps } from "../helper/utils";
 import LogoutModal from "../components/profile/logout-modal";
@@ -37,10 +42,123 @@ const DEFAULT_BLOCKS = [
   { type: "sign-out", props: {} },
 ];
 
+const PROFILE_NAVIGATION_OVERLAY_ID = "profile-navigation-transition-overlay";
+let profileNavigationOverlayKey = 0;
+
+const getRoutePath = (value) => {
+  try {
+    const url = new URL(value, window.location.origin);
+    return `${url.pathname}${url.search}`;
+  } catch (e) {
+    return value;
+  }
+};
+
+const getLiveProfileNavigation = () => {
+  const navContainers = Array.from(
+    document.querySelectorAll(`.${styles.navContainer}`)
+  );
+
+  return navContainers.find(
+    (container) =>
+      container.id !== PROFILE_NAVIGATION_OVERLAY_ID &&
+      !container.closest(`#${PROFILE_NAVIGATION_OVERLAY_ID}`)
+  );
+};
+
+const hasSelectedProfileNavigationLink = (container, link) =>
+  Array.from(container.querySelectorAll(`.${styles.selected} a[href]`)).some(
+    (selectedLink) =>
+      getRoutePath(selectedLink.getAttribute("href")) === getRoutePath(link)
+  );
+
+const markSelectedProfileNavigationLink = (container, link) => {
+  const expectedPath = getRoutePath(link);
+
+  Array.from(container.querySelectorAll(`.${styles.selected}`)).forEach(
+    (selectedItem) => selectedItem.classList.remove(styles.selected)
+  );
+
+  const nextLink = Array.from(container.querySelectorAll("a[href]")).find(
+    (menuLink) => getRoutePath(menuLink.getAttribute("href")) === expectedPath
+  );
+
+  nextLink?.closest(`.${styles.nav}`)?.classList.add(styles.selected);
+};
+
+const removeProfileNavigationOverlay = () => {
+  const overlay = document.getElementById(PROFILE_NAVIGATION_OVERLAY_ID);
+  if (overlay) {
+    overlay.remove();
+  }
+};
+
+const removeProfileNavigationOverlayWhenReady = (link, overlayKey) => {
+  const startedAt = Date.now();
+
+  const removeWhenReady = () => {
+    if (overlayKey !== profileNavigationOverlayKey) return;
+
+    const overlay = document.getElementById(PROFILE_NAVIGATION_OVERLAY_ID);
+    if (!overlay) return;
+
+    const liveNavigation = getLiveProfileNavigation();
+    const currentPath = `${window.location.pathname}${window.location.search}`;
+    const expectedPath = getRoutePath(link);
+
+    if (
+      liveNavigation &&
+      currentPath === expectedPath &&
+      hasSelectedProfileNavigationLink(liveNavigation, link)
+    ) {
+      removeProfileNavigationOverlay();
+      return;
+    }
+
+    if (Date.now() - startedAt > 4000) {
+      removeProfileNavigationOverlay();
+      return;
+    }
+
+    window.requestAnimationFrame(removeWhenReady);
+  };
+
+  window.requestAnimationFrame(removeWhenReady);
+};
+
+const preserveProfileNavigationForTransition = (link) => {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+
+  const navContainer = getLiveProfileNavigation();
+  if (!navContainer) return;
+
+  removeProfileNavigationOverlay();
+
+  const overlayKey = ++profileNavigationOverlayKey;
+  const rect = navContainer.getBoundingClientRect();
+  const overlay = navContainer.cloneNode(true);
+
+  overlay.id = PROFILE_NAVIGATION_OVERLAY_ID;
+  overlay.style.position = "fixed";
+  overlay.style.top = `${rect.top}px`;
+  overlay.style.left = `${rect.left}px`;
+  overlay.style.width = `${rect.width}px`;
+  overlay.style.minHeight = `${rect.height}px`;
+  overlay.style.zIndex = "20";
+  overlay.style.pointerEvents = "none";
+  overlay.style.boxSizing = "border-box";
+
+  markSelectedProfileNavigationLink(overlay, link);
+  document.body.appendChild(overlay);
+  removeProfileNavigationOverlayWhenReady(link, overlayKey);
+};
+
 export function Component({ props, blocks = [], preset, globalConfig }) {
   const fpi = useFPI();
   const { t } = useGlobalTranslation("translation");
+  const navigate = useNavigate();
   const { pathname, search } = useLocation();
+  const isProfileTabsPage = /\/profile\/profile-tabs\/?$/.test(pathname);
   const { globalConfig: themeGlobalConfig } = useThemeConfig({ fpi });
   const { first_name, last_name, profile_pic_url, user } = useGlobalStore(
     fpi.getters.USER_DATA
@@ -184,12 +302,37 @@ export function Component({ props, blocks = [], preset, globalConfig }) {
           const IconComponent = iconMap[icon];
           const isActive = isMenuItemActive(link);
           const menuLabel = getMenuLabel(key, display, blockConfig);
+          const handleMenuClick = (event) => {
+            if (isProfileTabsPage) return;
+
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            ) {
+              return;
+            }
+
+            event.preventDefault();
+            // isActive only marks the highlighted menu item; "My Orders" stays
+            // highlighted on order sub-pages (/profile/orders/shipment/:id),
+            // so gate on the exact route instead to keep those clicks navigable.
+            if (`${pathname}${search}` === getRoutePath(link)) return;
+            preserveProfileNavigationForTransition(link);
+            navigate(link);
+          };
           return (
             <li
               className={`${styles.nav} ${isActive ? styles.selected : ""}`}
               key={key}
             >
-              <FDKLink className={styles.flexAlignCenter} to={link}>
+              <FDKLink
+                className={styles.flexAlignCenter}
+                to={link}
+                onClick={handleMenuClick}
+              >
                 <span className={styles.menuIcon}>
                   {IconComponent && <IconComponent />}
                 </span>

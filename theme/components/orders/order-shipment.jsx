@@ -93,6 +93,12 @@ function OrderShipment({
     if (!bags || bags.length === 0) return 0;
     return bags.reduce((total, bag) => total + (bag.quantity || 0), 0);
   };
+  const imageRadiusStyle =
+    globalConfig?.["item-image-border-radius"] != null
+      ? {
+          "--itemImageRadius": `${globalConfig["item-image-border-radius"]}px`,
+        }
+      : undefined;
 
   return (
     <div className={styles.orderWrapper}>
@@ -133,7 +139,7 @@ function OrderShipment({
                 onClick={() => navigateToShipment(shipment)}
               >
                 {/* Product Image */}
-                <div className={styles.productImage}>
+                <div className={styles.productImage} style={imageRadiusStyle}>
                   <img
                     src={finalProductImage}
                     srcSet={finalProductImageSrcSet}

@@ -29,6 +29,7 @@ import { detectMobileWidth, getGroupedShipmentBags } from "../helper/utils";
 import styles from "../styles/canvas-profile.less";
 import ProfileEmptyState from "@gofynd/theme-template/pages/profile/components/empty-state/empty-state";
 import "@gofynd/theme-template/pages/profile/components/empty-state/empty-state.css";
+import ProfileMyOrderEmpty from "../assets/images/profile-my-order-empty.svg";
 
 export function Component({ props, blocks, preset, globalConfig }) {
   const fpi = useFPI();
@@ -537,6 +538,7 @@ export function Component({ props, blocks, preset, globalConfig }) {
             show_empty_state ? (
               <div className={styles.emptyState}>
                 <ProfileEmptyState
+                  emptyStateIcon={<ProfileMyOrderEmpty />}
                   title={t("resource.common.empty_state")}
                   btnTitle={t("resource.common.return_home")}
                   onBtnClick={() => navigate("/")}

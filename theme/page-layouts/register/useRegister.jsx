@@ -32,6 +32,7 @@ const useRegister = ({ fpi }) => {
   };
 
   const handleFormSubmit = (formData) => {
+    setError(null);
     const user = { ...formData, registerToken: "" };
     signUp(user)
       .then((res) => {

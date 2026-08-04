@@ -11,7 +11,7 @@ import { fetchCartDetails } from "../page-layouts/cart/useCart";
 import { useSnackbar } from "../helper/hooks";
 import { translateDynamicLabel } from "../helper/utils";
 
-export function Component({ fpi }) {
+export function Component({ fpi, globalConfig }) {
   const { t } = useGlobalTranslation("translation");
   const { isLoading, orderShipments, linkOrderDetails } = useOrdersListing(fpi);
   const { invoiceDetails } = useShipmentDetails(fpi);
@@ -154,6 +154,7 @@ export function Component({ fpi }) {
       isShipmentLoading={isShipmentLoading}
       availableFOCount={fulfillment_option?.count || 1}
       linkOrderDetails={linkOrderDetails}
+      globalConfig={globalConfig}
       onAddToCart={handleAddToCart}
     ></OrderTrack>
   );

@@ -1,10 +1,11 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useAccounts } from "../../helper/hooks";
-import { useGlobalTranslation } from "fdk-core/utils";
+import { useGlobalStore, useGlobalTranslation } from "fdk-core/utils";
 import { translateDynamicLabel } from "../../helper/utils";
 
 const useVerifyDetails = ({ fpi, verifyBothData }) => {
   const { t } = useGlobalTranslation("translation");
+  const platformData = useGlobalStore(fpi.getters.PLATFORM_DATA);
   const [mobileFormError, setMobileFormError] = useState(null);
   const [isValidMobileOtp, setIsValidMobileOtp] = useState(false);
   const [mobileOtpResendTime, setMobileOtpResendTime] = useState(30);
@@ -24,9 +25,23 @@ const useVerifyDetails = ({ fpi, verifyBothData }) => {
     fpi,
   });
 
+  // mobile.level === "soft" in platform config means mobile verification is
+  // optional — only the hard-required email OTP blocks signup. The mobile step is
+  // suppressed only when an email OTP path exists (verify_email_otp true); mobile-only
+  // signups and hard-mobile configs still show it. After email verification the server
+  // decides completion via user_exists (complete → login redirect; incomplete →
+  // /auth/edit-profile, where an unverified soft phone is accepted as valid).
+  const isEmailHardAndMobileSoft = useMemo(
+    () =>
+      !!verifyBothData?.verify_email_otp &&
+      platformData?.required_fields?.email?.level === "hard" &&
+      platformData?.required_fields?.mobile?.level === "soft",
+    [platformData, verifyBothData]
+  );
+
   const isShowVerifyMobile = useMemo(
-    () => !!verifyBothData?.verify_mobile_otp,
-    [verifyBothData]
+    () => !!verifyBothData?.verify_mobile_otp && !isEmailHardAndMobileSoft,
+    [isEmailHardAndMobileSoft, verifyBothData]
   );
 
   const isShowMobileOtp = useMemo(() => {
@@ -144,7 +159,9 @@ const useVerifyDetails = ({ fpi, verifyBothData }) => {
       .catch((err) => {
         setIsValidEmailOtp(false);
         setEmailFormError({
-          message: translateDynamicLabel(err?.message, t) || t("resource.common.error_message"),
+          message:
+            translateDynamicLabel(err?.message, t) ||
+            t("resource.common.error_message"),
         });
       });
   };

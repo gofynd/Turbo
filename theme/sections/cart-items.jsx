@@ -130,12 +130,9 @@ export function Component({ props, globalConfig = {}, blocks }) {
 
     if (savedLoyaltyChecked === "true") {
       setIsLoyaltyChecked(true);
+      // onApplyLoyaltyPoints updates applyRewardResponse internally (see useCart),
+      // so we only need to roll back the checkbox state if it fails on mount.
       onApplyLoyaltyPoints(true, false) // 👈 false = silent, no toast
-        .then((res) => {
-          if (res?.applyRewardPoints?.success) {
-            setApplyRewardResponse(res);
-          }
-        })
         .catch((err) => {
           console.error("Failed to apply reward points on mount:", err);
           setIsLoyaltyChecked(false);

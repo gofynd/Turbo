@@ -422,11 +422,18 @@ const useProductListing = ({ fpi, props }) => {
     const validFilterKeys = new Set(
       (filters || []).map((filter) => filter?.key?.name).filter(Boolean)
     );
+    // On first client-side navigation the store's filters aren't populated yet,
+    // so validFilterKeys is empty. Without this fallback every param (including
+    // brand/category) would be dropped, producing an unfiltered query that
+    // returns all products. Fall back to a denylist of reserved params instead.
+    const hasKnownFilters = validFilterKeys.size > 0;
+    const reservedKeys = new Set(["page_no", "sort_on", "q", "siteTheme"]);
 
     const result = params.reduce((acc, [key, value]) => {
-      if (key !== "page_no" && key !== "sort_on" && key !== "q") {
-        // Only include filters that are in the valid filter keys list
-        if (validFilterKeys.has(key)) {
+      if (!reservedKeys.has(key)) {
+        // Only include filters that are in the valid filter keys list once the
+        // store has loaded them; otherwise keep all non-reserved params.
+        if (!hasKnownFilters || validFilterKeys.has(key)) {
           acc.push(`${key}:${value}`);
         }
       }

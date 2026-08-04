@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   useGlobalStore,
@@ -45,6 +45,9 @@ function OrderStatus({ fpi }) {
   const page = useGlobalStore(fpi.getters.PAGE) || {};
   const { sections = [] } = page || {};
 
+  const title = useMemo(() => t("resource.order_status.page_title"), [t]);
+  const helmetEl = getHelmet({ title });
+
   const fetchOrder = useCallback(() => {
     if (!orderId) {
       return;
@@ -88,39 +91,26 @@ function OrderStatus({ fpi }) {
       sections.length === 0
     ) {
       return (
-        <div className="basePageContainer margin0auto">
-          <div style={{ textAlign: "center", padding: "40px" }}>
-            <Loader />
+        <>
+          {helmetEl}
+          <div className="basePageContainer margin0auto">
+            <div style={{ textAlign: "center", padding: "40px" }}>
+              <Loader />
+            </div>
           </div>
-        </div>
+        </>
       );
     }
     return (
-      <div className="basePageContainer margin0auto">
-        <div className={styles.orderStatusContainer}>
-          {/* Header sections (full width) */}
-          <div className={styles.headerSection}>
-            <SectionRenderer
-              sections={sections.filter(
-                (section) => section.canvas === "header"
-              )}
-              fpi={fpi}
-              globalConfig={globalConfig}
-              customProps={{
-                orderData,
-                isLoggedIn,
-                getGroupedShipmentBags,
-              }}
-            />
-          </div>
-
-          {/* Two column layout */}
-          <div className={styles.mainContent}>
-            {/* LEFT PANEL */}
-            <div className={styles.leftPanel}>
+      <>
+        {helmetEl}
+        <div className="basePageContainer margin0auto">
+          <div className={styles.orderStatusContainer}>
+            {/* Header sections (full width) */}
+            <div className={styles.headerSection}>
               <SectionRenderer
                 sections={sections.filter(
-                  (section) => section.canvas === "left_panel"
+                  (section) => section.canvas === "header"
                 )}
                 fpi={fpi}
                 globalConfig={globalConfig}
@@ -132,78 +122,106 @@ function OrderStatus({ fpi }) {
               />
             </div>
 
-            {/* RIGHT PANEL */}
-            <div className={styles.rightPanel}>
-              <SectionRenderer
-                sections={sections.filter(
-                  (section) => section.canvas === "right_panel"
-                )}
-                fpi={fpi}
-                globalConfig={globalConfig}
-                customProps={{
-                  orderData,
-                  isLoggedIn,
-                  getGroupedShipmentBags,
-                }}
-              />
+            {/* Two column layout */}
+            <div className={styles.mainContent}>
+              {/* LEFT PANEL */}
+              <div className={styles.leftPanel}>
+                <SectionRenderer
+                  sections={sections.filter(
+                    (section) => section.canvas === "left_panel"
+                  )}
+                  fpi={fpi}
+                  globalConfig={globalConfig}
+                  customProps={{
+                    orderData,
+                    isLoggedIn,
+                    getGroupedShipmentBags,
+                  }}
+                />
+              </div>
+
+              {/* RIGHT PANEL */}
+              <div className={styles.rightPanel}>
+                <SectionRenderer
+                  sections={sections.filter(
+                    (section) => section.canvas === "right_panel"
+                  )}
+                  fpi={fpi}
+                  globalConfig={globalConfig}
+                  customProps={{
+                    orderData,
+                    isLoggedIn,
+                    getGroupedShipmentBags,
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </>
     );
   }
 
   // Polling state
   if (success === "true" && showPolling) {
     return (
-      <div className="basePageContainer margin0auto">
-        <OrderPolling />
-      </div>
+      <>
+        {helmetEl}
+        <div className="basePageContainer margin0auto">
+          <OrderPolling />
+        </div>
+      </>
     );
   }
 
   // Loading state - show order processing modal
   if (success === "true" && !orderData?.order_id && !showPolling) {
     return (
-      <div className="basePageContainer margin0auto">
-        <Modal isOpen={true} hideHeader={true} dataModalType="order-status">
-          <div className={styles.orderStatusModal}>
-            <div className={styles.loader}></div>
-            <p className={styles.title}>
-              {t("resource.order.fetching_order_details")}
-            </p>
-            <p className={styles.message}>
-              {t("resource.order.please_do_not_press_back_button")}
-            </p>
-          </div>
-        </Modal>
-      </div>
+      <>
+        {helmetEl}
+        <div className="basePageContainer margin0auto">
+          <Modal isOpen={true} isCancelable={false} hideHeader={true} dataModalType="order-status">
+            <div className={styles.orderStatusModal}>
+              <div className={styles.loader}></div>
+              <p className={styles.title}>
+                {t("resource.order.fetching_order_details")}
+              </p>
+              <p className={styles.message}>
+                {t("resource.order.please_do_not_press_back_button")}
+              </p>
+            </div>
+          </Modal>
+        </div>
+      </>
     );
   }
 
   // Failure state
   return (
-    <div className="basePageContainer margin0auto">
-      <div style={{ textAlign: "center", padding: "40px" }}>
-        <img src={empty} alt="Order Failed" style={{ maxWidth: "300px" }} />
-        <h2>We couldn’t load your order details</h2>
-        <p>Please place an order to view your order status.</p>
-        <button
-          onClick={() => navigate("/cart/bag")}
-          style={{
-            marginTop: "20px",
-            padding: "10px 20px",
-            background: "#000",
-            color: "#fff",
-            border: "none",
-            borderRadius: "4px",
-            cursor: "pointer",
-          }}
-        >
-          GO TO CART
-        </button>
+    <>
+      {helmetEl}
+      <div className="basePageContainer margin0auto">
+        <div style={{ textAlign: "center", padding: "40px" }}>
+          <img src={empty} alt="Order Failed" style={{ maxWidth: "300px" }} />
+          <h2>We couldn't load your order details</h2>
+          <p>Please place an order to view your order status.</p>
+          <button
+            onClick={() => navigate("/cart/bag")}
+            style={{
+              marginTop: "20px",
+              padding: "10px 20px",
+              background: "#000",
+              color: "#fff",
+              border: "none",
+              borderRadius: "4px",
+              cursor: "pointer",
+            }}
+          >
+            GO TO CART
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 

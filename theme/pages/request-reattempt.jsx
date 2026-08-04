@@ -417,7 +417,7 @@ const RequestReattempt = ({ fpi }) => {
       );
       if (
         res?.errors?.length ||
-        !res?.data?.verifyOtpForRefundBankDetails?.success
+        !res?.data?.verifyShipmentOtpFromCustomer?.success
       ) {
         const errorMessage = "Entered OTP is invalid. Please retry.";
         setOtpResponseError(errorMessage);
@@ -427,7 +427,7 @@ const RequestReattempt = ({ fpi }) => {
 
       setEditState(true);
       setShowOTPpopup(false);
-      if (res?.data?.verifyOtpForRefundBankDetails?.success) {
+      if (res?.data?.verifyShipmentOtpFromCustomer?.success) {
         setUserLoggedIn(true);
         await refetchShipmentDetails();
       }

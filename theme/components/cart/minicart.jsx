@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from "react";
 import { useGlobalTranslation } from "fdk-core/utils";
+import { currencyFormat } from "../../helper/utils";
 import Modal from "@gofynd/theme-template/components/core/modal/modal";
 import "@gofynd/theme-template/components/core/modal/modal.css";
 import styles from "./minicart.less";
@@ -485,7 +486,10 @@ const Minicart = ({
     if (typeof amount === "string") return amount;
     const parsedAmount = Number(amount);
     if (Number.isNaN(parsedAmount)) return amount;
-    return `${currencySymbol}${parsedAmount.toLocaleString()}`;
+    // Route through the shared helper so digits stay Latin across all locales
+    // (forces the latn numbering system) and currency-symbol spacing matches
+    // the rest of the storefront (e.g. "SAR 1,234").
+    return currencyFormat(parsedAmount, currencySymbol);
   };
 
   const handleNavigateToProduct = useCallback(

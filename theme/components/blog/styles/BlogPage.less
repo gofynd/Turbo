@@ -45,6 +45,7 @@
   }
   .leftCol {
     width: 100%;
+    min-width: 0;
     @media @tablet {
       max-width: 800px;
     }
@@ -80,6 +81,8 @@
   }
   &__header {
     margin-bottom: 20px;
+    max-width: 100%;
+    min-width: 0;
   }
   &__breadcrumb {
     padding-top: 2px;
@@ -92,6 +95,9 @@
     font-size: 38px;
     line-height: 44px;
     font-weight: 700;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
     @media @mobile {
       font-size: 28px;
       line-height: 130%;

@@ -23,11 +23,11 @@
         height: 100%;
         width: 100%;
         border-radius: 50%;
-        background-color: #2e93ff;
+        background-color: @ButtonPrimary;
         display: flex;
         align-items: center;
         justify-content: center;
-        color: #ffffff;
+        color: @ButtonSecondary;
         font-weight: 600;
         font-size: 18px;
       }
@@ -58,6 +58,7 @@
     text-transform: uppercase;
     padding: 24px 0 8px;
     font-weight: 700;
+    color: @TextHeading;
   }
 
   .nav {
@@ -77,12 +78,51 @@
     &:hover {
       font-weight: 600;
       color: @ButtonPrimary;
+
+      .menuIcon {
+        color: @ButtonPrimary;
+
+        svg {
+          color: @ButtonPrimary;
+          fill: currentColor;
+        }
+
+        svg [fill]:not([fill="none"]) {
+          fill: currentColor;
+        }
+
+        svg [stroke] {
+          stroke: currentColor;
+        }
+
+        svg [fill="none"] {
+          fill: none;
+        }
+      }
     }
 
     .menuIcon {
       height: 20px;
       aspect-ratio: 1;
       margin-inline-end: 12px;
+      color: @TextBody;
+
+      svg {
+        color: @TextBody;
+        fill: currentColor;
+      }
+
+      svg [fill]:not([fill="none"]) {
+        fill: currentColor;
+      }
+
+      svg [stroke] {
+        stroke: currentColor;
+      }
+
+      svg [fill="none"] {
+        fill: none;
+      }
     }
 
     .itemTitle {

@@ -159,11 +159,11 @@ export const VERIFY_OTP_FOR_REFUND_BANK_DETAILS = `mutation verifyOtpForRefundBa
 }
 `;
 
-export const GET_REFUND_MODES = `query getRefundModes(
+export const GET_REFUND_MODES = `query getRefundModesWithPriceBreakUp(
   $shipmentId: String!
-  $lineNumbers: [Int!]
+  $lineNumbers: [ShipmentLineItem]
 ) {
-  getRefundModes(
+  getRefundModesWithPriceBreakUp(
     shipmentId: $shipmentId
     lineNumbers: $lineNumbers
   ) {

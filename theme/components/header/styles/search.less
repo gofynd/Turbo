@@ -4,6 +4,8 @@
 
 .searchIcon {
   display: flex;
+  color: @TextBody;
+  fill: currentColor;
 
   &.hideTriggerOnMobile {
     @media (max-width: 767px) {
@@ -117,6 +119,8 @@
       line-height: 20px;
       border-radius: 4px;
       border: 1px solid @DividerStokes;
+      color: @TextHeading;
+
       @media @mobile {
         padding: 8px 92px 8px 8px;
       }
@@ -157,9 +161,13 @@
       @media @mobile {
         inset-inline-start: 9px;
       }
+
+      color: @TextBody;
+
       path {
-        fill: @TextSecondary;
+        fill: currentColor;
       }
+
       @media @desktop {
         width: 16px;
         height: 16px;
@@ -169,6 +177,13 @@
   }
   &--closeIcon {
     margin-left: 12px;
+    color: @TextBody;
+    fill: currentColor;
+
+    path,
+    polygon {
+      fill: currentColor;
+    }
 
     @media @mobile {
       margin-left: 8px;
@@ -297,9 +312,10 @@
     flex: 0 0 16px;
     width: 16px;
     height: 16px;
+    color: @TextBody;
 
     path {
-      fill: @TextSecondary;
+      fill: currentColor;
     }
   }
 }
@@ -319,10 +335,13 @@
   svg {
     width: 14px;
     height: 14px;
+    color: @TextBody;
+    fill: currentColor;
   }
 
-  path {
-    fill: @TextSecondary;
+  path,
+  polygon {
+    fill: currentColor;
   }
 }
 
@@ -448,7 +467,13 @@
 // }
 
 .noResult {
-  color: black;
+  color: @TextHeading;
+
+  .noResultMessage,
+  .noResultMessage strong {
+    color: @TextHeading;
+  }
+
   .noResultLink {
     margin-top: 1rem;
     display: inline-block;

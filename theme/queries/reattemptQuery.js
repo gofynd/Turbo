@@ -17,7 +17,7 @@ export const VERIFY_OTP_FOR_REATTEMPT_SHIPMENT = `mutation verifyShipmentOtpFrom
   $shipmentId: String
   $verifyOtpInput: VerifyOtpInput
 ) {
-  verifyOtpForRefundBankDetails(
+  verifyShipmentOtpFromCustomer(
     orderId: $orderId
     shipmentId: $shipmentId
     verifyOtpInput: $verifyOtpInput

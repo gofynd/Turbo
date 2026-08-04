@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect } from "react";
-import { useFPI } from "fdk-core/utils";
+import { useFPI, useGlobalTranslation } from "fdk-core/utils";
 import { useParams } from "react-router-dom";
 import ProductListing from "@gofynd/theme-template/pages/product-listing/product-listing";
 import "@gofynd/theme-template/pages/product-listing/index.css";
@@ -7,6 +7,7 @@ import useCollectionListing from "../page-layouts/collection-listing/useCollecti
 import { getHelmet } from "../providers/global-provider";
 import { isRunningOnClient, sanitizeHTMLTag } from "../helper/utils";
 import { PLPShimmer } from "../components/core/skeletons";
+import EmptyState from "../components/empty-state/empty-state";
 import {
   COLLECTION_DETAILS,
   COLLECTION_WITH_ITEMS,
@@ -15,6 +16,7 @@ import useSeoMeta from "../helper/hooks/useSeoMeta";
 
 export function Component({ props = {}, blocks = [], globalConfig = {} }) {
   const fpi = useFPI();
+  const { t } = useGlobalTranslation("translation");
 
   useEffect(() => {
     fpi.custom.setValue("collectionSectionMounted", true);
@@ -65,6 +67,39 @@ export function Component({ props = {}, blocks = [], globalConfig = {} }) {
   const shouldShowShimmer =
     isRunningOnClient() && listingProps?.isPageLoading && showShimmer;
 
+  const renderListingContent = () => {
+    if (shouldShowShimmer) {
+      return (
+        <PLPShimmer
+          gridDesktop={props?.grid_desktop?.value || 4}
+          gridTablet={props?.grid_tablet?.value || 3}
+          gridMobile={props?.grid_mob?.value || 1}
+          showFilters={true}
+          showSortBy={true}
+          showPagination={props?.loading_options?.value === "pagination"}
+          productCount={Number(props?.page_size?.value || 12)}
+        />
+      );
+    }
+
+    if (listingProps?.isPageError) {
+      return (
+        <EmptyState
+          title={t("resource.common.error_occurred")}
+          description={t("resource.common.error_message")}
+          btnLink={
+            isRunningOnClient()
+              ? window.location.pathname + window.location.search
+              : "/"
+          }
+          btnTitle={t("resource.common.retry_caps")}
+        />
+      );
+    }
+
+    return <ProductListing {...listingProps} />;
+  };
+
   return (
     <>
       {!shouldShowShimmer &&
@@ -78,19 +113,7 @@ export function Component({ props = {}, blocks = [], globalConfig = {} }) {
           ogType: "website",
         })}
       <div className="margin0auto basePageContainer">
-        {shouldShowShimmer ? (
-          <PLPShimmer
-            gridDesktop={props?.grid_desktop?.value || 4}
-            gridTablet={props?.grid_tablet?.value || 3}
-            gridMobile={props?.grid_mob?.value || 1}
-            showFilters={true}
-            showSortBy={true}
-            showPagination={props?.loading_options?.value === "pagination"}
-            productCount={Number(props?.page_size?.value || 12)}
-          />
-        ) : (
-          <ProductListing {...listingProps} />
-        )}
+        {renderListingContent()}
       </div>
     </>
   );

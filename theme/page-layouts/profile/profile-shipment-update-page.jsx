@@ -118,6 +118,7 @@ function ProfileShipmentUpdatePage({ fpi }) {
     FetchGetRefundBeneficiaries,
     isRefundConfigEnable,
     upiSuggestionList,
+    fetchRefundModes,
   } = useRefundManagement(fpi);
   const {
     register,
@@ -298,6 +299,7 @@ function ProfileShipmentUpdatePage({ fpi }) {
 
   const updatedQuantity = (qty) => {
     setUpdatedQty(qty);
+    fetchRefundModes(qty);
   };
 
   const onDontUpdate = () => {
@@ -1702,9 +1704,13 @@ function ProfileShipmentUpdatePage({ fpi }) {
     setSelectedUpi(null);
   };
 
-  const isPaymentTypeCOD = shipmentDetails?.payment_info?.some(
-    (item) => item.payment_mode === "COD" || item.payment_mode === "NON_PREPAID"
-  );
+  const isPaymentTypeCOD =
+    !shipmentDetails?.order?.meta?.is_split_payment_order &&
+    shipmentDetails?.payment_info?.some(
+      (item) =>
+        item.payment_mode?.toUpperCase() === "COD" ||
+        item.payment_mode?.toUpperCase() === "NON_PREPAID"
+    );
 
   const handleCommentChange = (event) => {
     const comment = event.target.value.slice(0, 100);

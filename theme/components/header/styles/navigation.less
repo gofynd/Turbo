@@ -37,6 +37,15 @@
     transform: rotate(90deg);
   }
 }
+.dropdownIcon {
+  color: @HeaderIcon;
+  fill: @HeaderIcon;
+
+  path,
+  g > path {
+    fill: @HeaderIcon !important;
+  }
+}
 .icon {
   width: 32px;
   height: 32px;
@@ -59,14 +68,19 @@
         .menuTitle {
           white-space: nowrap;
         }
-        .menuTitle,
-        .menuTitle > .dropdownIcon {
-          svg {
+        .menuTitle {
+          transition: all 0.25s ease;
+
+          > .dropdownIcon {
+            color: @HeaderIcon;
+            fill: @HeaderIcon;
+            transition: all 0.25s ease;
+
+            path,
             g > path {
-              fill: @HeaderNav !important;
+              fill: @HeaderIcon !important;
             }
           }
-          transition: all 0.25s ease;
         }
         &:hover {
           .menuTitle {

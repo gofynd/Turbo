@@ -3,6 +3,9 @@ export const GET_SHIPMENT_DETAILS = `query shipment(
 ) {
   shipment(shipmentId: $shipmentId) {
     detail {
+      order {
+        meta
+      }
       awb_no
       beneficiary_details
       can_break

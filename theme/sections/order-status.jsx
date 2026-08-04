@@ -321,11 +321,17 @@ function ProductItem({
     }
     return bagItem;
   }, [product]);
+  const imageRadiusStyle =
+    globalConfig?.["item-image-border-radius"] != null
+      ? {
+          "--itemImageRadius": `${globalConfig["item-image-border-radius"]}px`,
+        }
+      : undefined;
 
   return (
     <FDKLink to={orderLink}>
       <div className={styles.shipmentProdItem}>
-        <div className={styles.prodImg}>
+        <div className={styles.prodImg} style={imageRadiusStyle}>
           <BagImage
             bag={product}
             isBundle={isBundleItem}
@@ -540,11 +546,11 @@ function DeliveryAddress({ orderData, isLoggedIn, t }) {
     return phone;
   };
 
-  const getAddressData = orderData?.shipments?.[0]?.delivery_address || {
-    name: t("resource.order.john_doe"),
-    address_type: "Home",
-    phone: "1234567890",
-  };
+  const getAddressData = orderData?.shipments?.[0]?.delivery_address;
+
+  if (!getAddressData) {
+    return null;
+  }
 
   return (
     <div className={styles["delivery-wrapper"]}>

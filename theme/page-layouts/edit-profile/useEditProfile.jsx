@@ -71,7 +71,7 @@ const useEditProfile = (fpi) => {
       phone: {
         countryCode: primaryPhone?.country_code || "91",
         mobile: primaryPhone?.phone || "",
-        isValidNumber: primaryPhone?.verified || false,
+        isValidNumber: primaryPhone?.verified || Boolean(primaryPhone?.phone),
       },
     }),
     [userInfo, primaryPhone, primaryEmail]
@@ -108,8 +108,9 @@ const useEditProfile = (fpi) => {
           const queryParams = new URLSearchParams(location.search);
           queryParams.set("email", email);
           navigate(
-            "/auth/verify-email-link" +
-              (queryParams?.toString() ? `?${queryParams.toString()}` : "")
+            `/auth/verify-email-link${
+              queryParams?.toString() ? `?${queryParams.toString()}` : ""
+            }`
           );
           return;
         }

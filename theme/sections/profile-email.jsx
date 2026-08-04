@@ -7,6 +7,7 @@ import Breadcrumb from "../components/breadcrumb/breadcrumb";
 import EmailPage from "@gofynd/theme-template/pages/profile/email";
 import "@gofynd/theme-template/pages/profile/email/email.css";
 import styles from "../styles/canvas-profile.less";
+import ProfileMyEmailEmpty from "../assets/images/profile-my-email-empty.svg";
 
 export function Component({ props, blocks, preset, globalConfig }) {
   const fpi = useFPI();
@@ -137,6 +138,7 @@ export function Component({ props, blocks, preset, globalConfig }) {
         deleteEmail={handleDelete}
         updateEmail={handleUpdateEmail}
         emails={emailList}
+        emptyStateIcon={<ProfileMyEmailEmpty />}
       />
     </div>
   );

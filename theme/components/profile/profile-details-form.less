@@ -79,9 +79,15 @@
   flex-direction: column;
   gap: 8px;
 
-  // Target any input element directly
   input {
     font-weight: 400;
+    color: @TextHeading;
+    -webkit-text-fill-color: @TextHeading;
+
+    &:focus {
+      color: @TextHeading;
+      -webkit-text-fill-color: @TextHeading;
+    }
 
     @media @mobile {
       font-size: 12px;
@@ -92,13 +98,20 @@
 
   :global(.fy-input-container) {
     height: 48px;
-    border: 1px solid @OverlayPopupDividerStroke;
+    border: 1px solid @DividerStokes;
     border-radius: 4px;
     background: @White;
     padding: 16px;
 
     &:focus-within {
       border-color: @ButtonPrimary;
+
+      input,
+      textarea,
+      select {
+        color: @TextHeading !important;
+        -webkit-text-fill-color: @TextHeading !important;
+      }
     }
 
     input {
@@ -125,11 +138,17 @@
     font-size: 12px !important;
     font-weight: 400 !important;
     line-height: 1.4 !important;
-    color: @OldColorPaletteTextColorPrimary !important;
+    color: @TextHeading !important;
+    -webkit-text-fill-color: @TextHeading !important;
     border: none !important;
     outline: none !important;
     background: transparent !important;
     width: 100% !important;
+
+    &:focus {
+      color: @TextHeading !important;
+      -webkit-text-fill-color: @TextHeading !important;
+    }
 
     &::placeholder {
       color: @UserAlertTextLabel !important;
@@ -137,9 +156,9 @@
     }
   }
 
-  // Style the inputField class passed via inputClassName prop
-  :global(.inputField) {
+  .inputField {
     font-weight: 400;
+    border-color: @DividerStokes !important;
   }
 }
 
@@ -194,7 +213,7 @@
 
 .submitButton {
   height: 48px;
-  border-radius: 4px;
+  border-radius: @ButtonRadius;
   background: @ButtonPrimary;
   color: @ButtonSecondary;
   font-family: var(--font-body);
@@ -235,6 +254,22 @@
     padding-top: 0;
     padding-bottom: 0;
   }
+
+  > div:first-child * {
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+
+  > div:first-child > div:first-of-type {
+    border: 1px solid @DividerStokes !important;
+    border-radius: 4px;
+  }
+
+  input:focus {
+    color: @TextHeading !important;
+    -webkit-text-fill-color: @TextHeading !important;
+  }
 }
 
 // Verified field styles
@@ -246,31 +281,45 @@
   :global(.fy-input-container) {
     background: @PageBackground;
     //background-color: #f5f5f5;
-    border-color: #e0e0e0;
+    border-color: @DividerStokes;
     cursor: not-allowed;
+
+    &:focus-within {
+      input,
+      textarea,
+      select {
+        color: @TextHeading !important;
+        -webkit-text-fill-color: @TextHeading !important;
+      }
+    }
+  }
+
+  .inputField {
+    border-color: @DividerStokes !important;
   }
 
   :global(.fy-input-field),
   :global(input.fy-input-field),
   :global(.fy-input-container input) {
-    color: @TextBody;
+    color: @TextHeading !important;
+    -webkit-text-fill-color: @TextHeading !important;
     cursor: not-allowed;
     background: @PageBackground;
     //background-color: #f5f5f5;
-   // -webkit-text-fill-color: #666;
+    // -webkit-text-fill-color: #666;
   }
 
   :global(.fy-input-label) {
-    color: @TextBody;
+    color: @TextHeading;
     background: @PageBackground;
   }
 
   input[disabled],
   input[readonly] {
-   // background-color: #f5f5f5;
+    // background-color: #f5f5f5;
     background: @PageBackground !important;
-    color: @TextSecondary !important;
-    -webkit-text-fill-color: @TextSecondary !important;
+    color: @TextHeading !important;
+    -webkit-text-fill-color: @TextHeading !important;
     cursor: not-allowed;
     opacity: 1;
     pointer-events: none;
@@ -281,8 +330,8 @@
   input:read-only {
     //background-color: #f5f5f5;
     background: @PageBackground;
-    color: @TextBody;
-    -webkit-text-fill-color: @TextBody;
+    color: @TextHeading;
+    -webkit-text-fill-color: @TextHeading;
   }
 }
 
@@ -315,4 +364,39 @@
     padding-right: 16px;
     padding-left: 36px;
   }
+}
+
+.mobileNumberWrapper {
+  :global(.react-international-phone-input-container) {
+    width: 100%;
+  }
+
+  :global(.react-international-phone-country-selector-button) {
+    height: 48px;
+    border-color: @OverlayPopupDividerStroke;
+    background: @PageBackground;
+  }
+
+  :global(.react-international-phone-input) {
+    height: 48px;
+    font-family: var(--font-body) !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    line-height: 1.4 !important;
+    color: @OldColorPaletteTextColorPrimary !important;
+    background: @PageBackground !important;
+  }
+
+  :global(.react-international-phone-input[readonly]) {
+    cursor: not-allowed;
+  }
+}
+
+.mobileInputContainer {
+  position: relative;
+  width: 100%;
+}
+
+.mobilePhoneInput {
+  width: 100%;
 }

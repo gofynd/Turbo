@@ -19,6 +19,7 @@ import ProfileEmptyState from "@gofynd/theme-template/pages/profile/components/e
 import "@gofynd/theme-template/pages/profile/components/empty-state/empty-state.css";
 import PlusAddressIcon from "../../assets/images/plus-address.svg";
 import AddAddressIcon from "../../assets/images/add-address.svg";
+import ProfileMyAddressEmpty from "../../assets/images/profile-my-address-empty.svg";
 import ProfileAddressCard from "../../components/profile-address-card/profile-address-card";
 
 const DefaultAddress = () => {
@@ -601,6 +602,7 @@ const ProfileAddressPage = ({ fpi }) => {
 
           {allAddresses && allAddresses.length === 0 && !addressLoader && (
             <ProfileEmptyState
+              emptyStateIcon={<ProfileMyAddressEmpty />}
               title={t("resource.common.address.no_address_added")}
               btnTitle={t("resource.common.address.add_new_address")}
               onBtnClick={onCreateClick}

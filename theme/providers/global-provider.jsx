@@ -386,7 +386,7 @@ export function ThemeProvider({ children }) {
       if (defaultCountry && defaultCurrency?.code) {
         // Price factory enabled: use countryCurrencies (highest priority)
         fpi.setI18nDetails({
-          countryCode: defaultCountry.iso2,
+          countryCode: defaultCountry?.iso2 ?? '',
           currency: { code: defaultCurrency.code },
         });
       } else if (fallbackCountryCode) {

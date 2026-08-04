@@ -117,16 +117,11 @@ export const numberWithCommas = (number = 0, locale = "en-IN") => {
   // Determine if we should use Indian numbering system
   // Indian numbering: 1,25,000 (grouping: 3,2,2...)
   // International numbering: 125,000 (grouping: 3,3,3...)
-  const isIndianLocale = locale === "en-IN" || locale?.startsWith("en-IN");
-
   try {
-    // Use Intl.NumberFormat for locale-aware formatting
-    // For Indian locale, use 'latn' numbering system to get Indian-style grouping
-    // For other locales, use default numbering system
-    const numberingSystem = isIndianLocale ? "latn" : undefined;
-    const localeString = numberingSystem
-      ? `${locale}-u-nu-${numberingSystem}`
-      : locale;
+    // Always force the Latin (latn) numbering system so numbers render with
+    // Western digits across all locales (e.g. SAR -> ar-SA), matching the rest
+    // of the storefront. Locale-aware grouping/decimal separators are preserved.
+    const localeString = `${locale}-u-nu-latn`;
 
     const formatter = new Intl.NumberFormat(localeString, {
       maximumFractionDigits: 20, // Preserve decimal places
@@ -627,16 +622,11 @@ export const currencyFormat = (
     finalLocale = getLocaleFromCurrency(currencyCode);
   }
 
-  // Determine if we should use Indian numbering system
-  const isIndianLocale =
-    finalLocale === "en-IN" || finalLocale?.startsWith("en-IN");
-
   try {
-    // Use Intl.NumberFormat for locale-aware formatting
-    const numberingSystem = isIndianLocale ? "latn" : undefined;
-    const localeString = numberingSystem
-      ? `${finalLocale}-u-nu-${numberingSystem}`
-      : finalLocale;
+    // Always force the Latin (latn) numbering system so prices render with
+    // Western digits across all locales (e.g. SAR -> ar-SA), matching the rest
+    // of the storefront. Locale-aware grouping/decimal separators are preserved.
+    const localeString = `${finalLocale}-u-nu-latn`;
 
     const formatter = new Intl.NumberFormat(localeString, {
       minimumFractionDigits: forceDecimals ? 2 : 0,
@@ -714,16 +704,11 @@ export function priceFormatCurrencySymbol(
     finalLocale = getLocaleFromCurrency(currencyCode);
   }
 
-  // Determine if we should use Indian numbering system
-  const isIndianLocale =
-    finalLocale === "en-IN" || finalLocale?.startsWith("en-IN");
-
   try {
-    // Use Intl.NumberFormat for locale-aware formatting
-    const numberingSystem = isIndianLocale ? "latn" : undefined;
-    const localeString = numberingSystem
-      ? `${finalLocale}-u-nu-${numberingSystem}`
-      : finalLocale;
+    // Always force the Latin (latn) numbering system so prices render with
+    // Western digits across all locales (e.g. SAR -> ar-SA), matching the rest
+    // of the storefront. Locale-aware grouping/decimal separators are preserved.
+    const localeString = `${finalLocale}-u-nu-latn`;
 
     const formatter = new Intl.NumberFormat(localeString, {
       minimumFractionDigits: forceDecimals ? 2 : 0,

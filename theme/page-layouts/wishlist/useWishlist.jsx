@@ -20,6 +20,7 @@ import useInternational from "../../components/header/useInternational";
 import { WISHLIST_PAGE_SIZE } from "../../helper/constant";
 import ProfileEmptyState from "@gofynd/theme-template/pages/profile/components/empty-state/empty-state";
 import "@gofynd/theme-template/pages/profile/components/empty-state/empty-state.css";
+import ProfileMyWishlist from "../../assets/images/profile-my-wishlist.svg";
 
 const useWishlistPage = ({ fpi }) => {
   const { t } = useGlobalTranslation("translation");
@@ -194,6 +195,7 @@ const useWishlistPage = ({ fpi }) => {
 
   const EmptyStateComponent = () => (
     <ProfileEmptyState
+      emptyStateIcon={<ProfileMyWishlist />}
       title={t("resource.wishlist.no_product_in_wishlist")}
       description={t("resource.wishlist.add_products_to_wishlist")}
       btnTitle={t("resource.common.continue_shopping")}

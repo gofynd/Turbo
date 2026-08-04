@@ -1,0 +1,240 @@
+@import "../../styles/main.less";
+
+.mobileInputWrapper {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+
+  .errorText {
+    color: @ErrorText;
+    font-size: 12px;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 16.8px;
+    margin-top: 5px;
+  }
+
+  &.errorInput {
+    .inputTitle {
+      color: @ErrorText;
+    }
+
+    .countryButton,
+    .dialCode,
+    .phoneInputContainer :global(.react-international-phone-input) {
+      border-color: @ErrorText;
+    }
+  }
+}
+
+.inputTitle {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  z-index: 2;
+  transform: translateY(-50%);
+  background-color: @PageBackground;
+  color: @TextLabel;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 16.8px;
+  padding: 0 4px;
+
+  [dir="rtl"] & {
+    right: 12px;
+    left: auto;
+  }
+}
+
+.required {
+  color: @ErrorText;
+}
+
+.phoneInputShell {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border-radius: 4px;
+  background: @PageBackground;
+  overflow: visible;
+
+  &[aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+.countryButton {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  align-self: stretch;
+  padding: 0 8px;
+  border: 1px solid @DividerStokes !important;
+  border-inline-end: none !important;
+  border-radius: 4px 0 0 4px;
+  background: transparent;
+  cursor: pointer;
+
+  &:disabled {
+    border-color: @DividerStokes !important;
+    cursor: not-allowed;
+  }
+}
+
+.dropdownArrow {
+  width: 0;
+  height: 0;
+  border-inline-start: 4px solid transparent;
+  border-inline-end: 4px solid transparent;
+  border-top: 5px solid @TextBody;
+}
+
+.dialCode {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  flex: 0 0 auto;
+  border-block: 1px solid @DividerStokes !important;
+  border-inline: none !important;
+  padding-inline: 8px 4px;
+  color: @TextBody;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mobileNumberInput {
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: @OldColorPaletteTextColorPrimary;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  padding: 0 12px 0 6px;
+
+  &:disabled,
+  &[readonly] {
+    color: @TextSecondary;
+    -webkit-text-fill-color: @TextSecondary;
+    cursor: not-allowed;
+  }
+}
+
+.phoneInputContainer {
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+
+  :global(.react-international-phone-input) {
+    width: 100%;
+    height: 100%;
+    border: 1px solid @DividerStokes !important;
+    border-inline-start: none !important;
+    border-radius: 0 4px 4px 0;
+    background: transparent;
+  }
+
+  :global(.react-international-phone-input--disabled) {
+    border-color: @DividerStokes !important;
+    background: @PageBackground !important;
+    opacity: 1;
+  }
+}
+
+.hiddenCountrySelector,
+.hiddenCountryButton {
+  display: none;
+}
+
+.countryDropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 999;
+  width: 350px;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  border: 1px solid @DividerStokes;
+  border-radius: 4px;
+  background: @PageBackground;
+  box-shadow:
+    rgba(230, 230, 230, 0.2) 0 4px 8px 0,
+    rgba(230, 230, 230, 0.19) 0 6px 20px 0;
+
+  [dir="rtl"] & {
+    right: 0;
+    left: auto;
+  }
+
+  @media @mobile {
+    width: 345px;
+  }
+}
+
+.countrySearch {
+  width: 100%;
+  height: 40px;
+  border: none;
+  border-bottom: 1px solid @DividerStokes;
+  outline: none;
+  background: @White;
+  color: @TextBody;
+  font-family: var(--font-body);
+  font-size: 12px;
+  padding: 0 12px;
+
+  &::placeholder {
+    color: @TextLabel;
+  }
+}
+
+.countryList {
+  max-height: 240px;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.countryOption {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  color: @TextBody;
+  text-align: start;
+
+  &:hover,
+  &:focus-visible {
+    background: @ThemeAccentL4;
+  }
+}
+
+.countryName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.countryDialCode {
+  color: @TextLabel;
+  font-size: 12px;
+}
+
+.emptySearch {
+  margin: 0;
+  padding: 12px;
+  color: @TextLabel;
+  font-size: 12px;
+}

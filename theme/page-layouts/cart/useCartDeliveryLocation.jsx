@@ -1129,7 +1129,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
       // If country is an object, extract iso2; if it's a string, use it directly
       addressCountryIso =
         typeof address.country === "object"
-          ? address.country.iso2 || address.country.meta?.country_code
+          ? address.country?.iso2 || address.country.meta?.country_code
           : address.country;
     }
 

@@ -12,7 +12,6 @@ const RefundSummary = ({
 }) => {
   const { t } = useGlobalTranslation("translation");
   const breakup = refundBreakup || [];
-  console.log(breakup,'breakupbreakupbreakupbreakup')
   const currency = breakup[0]?.currency_symbol || "₹";
 
   const refundAmountItem = breakup?.find(
@@ -33,7 +32,7 @@ const RefundSummary = ({
         {/* Render all items except refund_amount */}
         {remainingItems.map((item, index) => {
           const isDeduction = item.name === "deduction_values";
-          const sign = isDeduction ? "-" : "";
+          // const sign = isDeduction ? "-" : "";
 
           return (
             <React.Fragment key={`refund-breakup-${index}`}>
@@ -46,33 +45,37 @@ const RefundSummary = ({
                       : amountFontClass
                   }
                 >
-                  {sign}
                   {currency}
                   {item.value}
                 </span>
               </div>
 
-              {/* Render sub deductions if available */}
-              {isDeduction && item?.sub_values?.length > 0 && (
-                <div className={styles.chargesContainer}>
-                  {item.sub_values.map((subItem, subIndex) => (
-                    <div
-                      key={`sub-deduction-${subIndex}`}
-                      className={styles.amountContent}
-                    >
-                      <span className={`${customClass} ${amountFontClass}`}>
-                        {subItem.display}
-                      </span>
-                      <span
-                        className={`${styles.deductionAmount} ${customClass}`}
+              {/* Render sub deductions if available. The API returns deduction
+                  totals as positive numbers (refund-breakup.jsx prepends the "-"
+                  sign in the UI for the same data), so > 0 only skips the
+                  itemized rows when the deduction amount is zero. */}
+              {isDeduction &&
+                Number(item.value) > 0 &&
+                item?.sub_values?.length > 0 && (
+                  <div className={styles.chargesContainer}>
+                    {item.sub_values.map((subItem, subIndex) => (
+                      <div
+                        key={`sub-deduction-${subIndex}`}
+                        className={styles.amountContent}
                       >
-                        -{currency}
-                        {subItem.value}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+                        <span className={`${customClass} ${amountFontClass}`}>
+                          {subItem.display}
+                        </span>
+                        <span
+                          className={`${styles.deductionAmount} ${customClass}`}
+                        >
+                          {currency}
+                          {subItem.value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
             </React.Fragment>
           );
         })}

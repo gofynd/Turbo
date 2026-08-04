@@ -164,6 +164,10 @@ const useCollectionListing = ({ fpi, slug, props }) => {
     return _initialCache ? false : !isCollectionsSsrFetched;
   });
 
+  // Tracks a hard failure of the collection-items fetch so the section can
+  // show an explicit error state instead of a silent empty grid.
+  const [isPageError, setIsPageError] = useState(false);
+
   const locationDetails = useGlobalStore(fpi?.getters?.LOCATION_DETAILS);
   const {
     user_plp_columns = {
@@ -365,6 +369,7 @@ const useCollectionListing = ({ fpi, slug, props }) => {
 
   const fetchProducts = (payload, append = false) => {
     setApiLoading(true);
+    setIsPageError(false);
 
     if (isAlgoliaEnabled) {
       const BASE_URL = `${window.location.origin}/ext/search/application/api/v1.0/collections/${slug}/items`;
@@ -419,6 +424,12 @@ const useCollectionListing = ({ fpi, slug, props }) => {
             setProductList(productList?.items || []);
           }
         })
+        .catch((err) => {
+          console.error("Collection items fetch failed (Algolia):", err);
+          if (!append) {
+            setIsPageError(true);
+          }
+        })
         .finally(() => {
           setIsPageLoading(false);
           setApiLoading(false);
@@ -443,6 +454,12 @@ const useCollectionListing = ({ fpi, slug, props }) => {
             setProductList(res?.data?.collectionItems?.items || []);
           }
           setApiLoading(false);
+        })
+        .catch((err) => {
+          console.error("Collection items fetch failed:", err);
+          if (!append) {
+            setIsPageError(true);
+          }
         })
         .finally(() => {
           setIsPageLoading(false);
@@ -474,11 +491,18 @@ const useCollectionListing = ({ fpi, slug, props }) => {
     const validFilterKeys = new Set(
       (filters || []).map((filter) => filter?.key?.name).filter(Boolean)
     );
+    // On first client-side navigation the store's filters aren't populated yet,
+    // so validFilterKeys is empty. Without this fallback every param (including
+    // brand/category) would be dropped, producing an unfiltered query that
+    // returns all products. Fall back to a denylist of reserved params instead.
+    const hasKnownFilters = validFilterKeys.size > 0;
+    const reservedKeys = new Set(["page_no", "sort_on", "q", "siteTheme"]);
 
     const result = params.reduce((acc, [key, value]) => {
-      if (key !== "page_no" && key !== "sort_on") {
-        // Only include filters that are in the valid filter keys list
-        if (validFilterKeys.has(key)) {
+      if (!reservedKeys.has(key)) {
+        // Only include filters that are in the valid filter keys list once the
+        // store has loaded them; otherwise keep all non-reserved params.
+        if (!hasKnownFilters || validFilterKeys.has(key)) {
           acc.push(`${key}:${value}`);
         }
       }
@@ -704,6 +728,7 @@ const useCollectionListing = ({ fpi, slug, props }) => {
     sortList: sortOn,
     productList: productList || items || [],
     isProductLoading: apiLoading,
+    isPageError,
     banner: {
       desktopBanner: desktop_banner,
       mobileBanner: mobile_banner,
@@ -738,6 +763,7 @@ const useCollectionListing = ({ fpi, slug, props }) => {
     onLoadMoreProducts: handleLoadMoreProducts,
     // New function to handle product navigation
     onProductNavigation: handleProductNavigation,
+    showColorVariants: globalConfig?.show_color_variants,
     imageEffects: getListingProductImageEffects(globalConfig, props),
   };
 };

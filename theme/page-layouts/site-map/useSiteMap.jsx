@@ -138,8 +138,8 @@ console.log("SOCIAL_LINKS", SOCIAL_LINKS);
       {
         title: "About Us",
         data: [
-          { label: "Tnc", path: "/tnc" },
-          { label: "Policy", path: "/policy" },
+          { label: "Terms and Conditions", path: "/terms-and-conditions" },
+          { label: "Privacy Policy", path: "/privacy-policy" },
           { label: "Return Policy", path: "/return-policy" },
           { label: "Shipping Policy", path: "/shipping-policy" },
         ],
