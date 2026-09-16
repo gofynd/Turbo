@@ -6,7 +6,11 @@ import FyImage from "@gofynd/theme-template/components/core/fy-image/fy-image";
 import "@gofynd/theme-template/components/core/fy-image/fy-image.css";
 import placeholderImage from "../assets/images/placeholder/image-gallery.png";
 import { useLocaleDirection, useWindowWidth } from "../helper/hooks";
-import { getEffectiveCarouselControls } from "../helper/utils";
+import {
+  getEffectiveCarouselControls,
+  getCustomFontSize,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
 import {
   Carousel,
   CarouselContent,
@@ -37,6 +41,9 @@ export function Component({ props, blocks = [], globalConfig = {}, preset }) {
     mobile_height,
     desktop_aspect_ratio,
     mobile_aspect_ratio,
+    typography_preset,
+    heading_font_size,
+    description_font_size,
   } = props;
   const windowWidth = useWindowWidth();
   const isMobileViewport = windowWidth <= 768;
@@ -67,11 +74,26 @@ export function Component({ props, blocks = [], globalConfig = {}, preset }) {
     ];
   }, [globalConfig?.img_hd, itemCount, itemCountMobile]);
 
+  const isCustomTypography = typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(heading_font_size?.value || "28", "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(description_font_size?.value || "12", "description")
+    : undefined;
+
   const dynamicStyles = {
     paddingTop: `${paddingTop}px`,
     paddingBottom: `${paddingBottom}px`,
     maxWidth: "100vw",
     "--bd-radius": `${(cardRadius || 0) / 2}%`,
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--section-description-size": descriptionFontSize,
+      }),
   };
 
   const hasHeightConfig =
@@ -331,9 +353,7 @@ const HorizontalLayout = ({
             <CarouselNext className={styles.carouselBtn} />
           </>
         )}
-        {showDots && (
-          <CarouselDots productsPerRow={colCountMobile} />
-        )}
+        {showDots && <CarouselDots productsPerRow={colCountMobile} />}
       </Carousel>
     </div>
   );
@@ -353,6 +373,58 @@ export const settings = {
       id: "description",
       default: "t:resource.default_values.image_gallery_description",
       label: "t:resource.common.description",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "28",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "12",
+      info: "Only applied when preset is Custom.",
     },
     {
       type: "range",

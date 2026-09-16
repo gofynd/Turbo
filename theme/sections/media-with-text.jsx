@@ -3,7 +3,11 @@ import clsx from "clsx";
 import FyImage from "@gofynd/theme-template/components/core/fy-image/fy-image";
 import "@gofynd/theme-template/components/core/fy-image/fy-image.css";
 import styles from "../styles/sections/media-with-text.less";
-import { getProductImgAspectRatio } from "../helper/utils";
+import {
+  getProductImgAspectRatio,
+  getCustomFontSize,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
 import { getMediaLayout } from "../helper/media-layout";
 import Hotspot from "../components/hotspot/product-hotspot";
 import { FEATURE_PRODUCT_DETAILS } from "../queries/featureProductQuery";
@@ -33,6 +37,9 @@ export function Component({ props, globalConfig, blocks, fpi }) {
     mobile_height,
     desktop_aspect_ratio,
     mobile_aspect_ratio,
+    typography_preset,
+    heading_font_size,
+    description_font_size,
   } = props;
   const descriptionRef = useRef(null);
   const getMobileImage = image_mobile?.value || placeholderMobile;
@@ -71,7 +78,7 @@ export function Component({ props, globalConfig, blocks, fpi }) {
   ];
   const extractedScripts = scriptMatches.map((match) => match[1]);
 
-  let cleanedContent = originalContent
+  const cleanedContent = originalContent
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
     .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "");
 
@@ -219,9 +226,24 @@ export function Component({ props, globalConfig, blocks, fpi }) {
         },
       };
 
+  const isCustomTypography = typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(heading_font_size?.value || "28", "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(description_font_size?.value || "14", "description")
+    : undefined;
+
   const dynamicStyles = {
     paddingTop: `${padding_top?.value ?? 16}px`,
     paddingBottom: `${padding_bottom?.value ?? 16}px`,
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--section-description-size": descriptionFontSize,
+      }),
   };
 
   const hasHeightConfig =
@@ -252,7 +274,11 @@ export function Component({ props, globalConfig, blocks, fpi }) {
 
   return (
     <section
-      className={`${styles.media_text} ${align_text_desktop?.value && styles["media_text--invert"]}`}
+      className={clsx(
+        styles.media_text,
+        isCustomTypography && headingFontSize && styles.customTypography,
+        align_text_desktop?.value && styles["media_text--invert"]
+      )}
       style={dynamicStyles}
     >
       <div className={styles["media_text__image-wrapper"]}>
@@ -486,6 +512,58 @@ export const settings = {
       type: "code",
       default: "",
       info: "t:resource.sections.raw_html.custom_html_code_editor",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "28",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "14",
+      info: "Only applied when preset is Custom.",
     },
     {
       type: "text",

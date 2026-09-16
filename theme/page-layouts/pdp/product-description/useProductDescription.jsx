@@ -143,6 +143,11 @@ const useProductDescription = ({
   const [isSellerLoading, setIsSellerLoading] = useState(false);
   const [isLoadingPriceBySize, setIsLoadingPriceBySize] = useState(false);
   const locationPincode = locationDetails?.pincode || "";
+  const [pincodeDraft, setPincodeDraft] = useState(null);
+  const [pincodeShakeTrigger, setPincodeShakeTrigger] = useState(0);
+  const triggerPincodeShake = () => {
+    setPincodeShakeTrigger((currentTrigger) => currentTrigger + 1);
+  };
   // const isLoading =
   //   productMetaLoading ||
   //   productDetailsLoading ||
@@ -580,6 +585,27 @@ const useProductDescription = ({
     if (isLoading) {
       return;
     }
+    const draftPincode = pincodeDraft?.trim?.() || "";
+    const hasPincodeDraft = pincodeDraft !== null;
+    const hasEnteredPincodeDraft = Boolean(draftPincode);
+    const hasUnverifiedPincodeDraft =
+      hasEnteredPincodeDraft && draftPincode !== locationPincode;
+    const hasRequiredEmptyPincodeDraft =
+      mandatory_pincode?.value && hasPincodeDraft && !draftPincode;
+
+    if (
+      !isCrossBorderOrder &&
+      (hasUnverifiedPincodeDraft || hasRequiredEmptyPincodeDraft)
+    ) {
+      if (isServiceabilityPincodeOnly) {
+        setSelectPincodeError(true);
+        if (mandatory_pincode?.value) {
+          triggerPincodeShake();
+        }
+      }
+      showSnackbar(t("resource.product.enter_valid_location"), "error");
+      return;
+    }
     // Skip mandatory pincode check when international is enabled and seller country != location country
     if (
       mandatory_pincode?.value &&
@@ -589,6 +615,7 @@ const useProductDescription = ({
       if (isServiceabilityPincodeOnly) {
         setSelectPincodeError(true);
         setPincodeErrorMessage("");
+        triggerPincodeShake();
       } else if (isServiceability) {
         fpi.custom.setValue("isServiceabilityModalOpen", true);
       } else {
@@ -685,6 +712,8 @@ const useProductDescription = ({
     isLoadingPriceBySize,
     followed,
     selectPincodeError,
+    pincodeShakeTrigger,
+    triggerPincodeShake,
     pincodeErrorMessage,
     buybox,
     pincodeInput,
@@ -698,6 +727,7 @@ const useProductDescription = ({
     removeFromWishlist,
     addProductForCheckout,
     checkPincode,
+    setPincodeDraft,
     setPincodeErrorMessage,
     isI18ModalOpen,
     incrementDecrementUnit,

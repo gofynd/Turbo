@@ -1,31 +1,81 @@
 import React, { useEffect, useState } from "react";
 import Timer from "../../assets/images/timer-count-down.svg";
 
-function CountDown({ paymentLinkData, customClassName, setLinkExpired }) {
-  const [secondsLeft, setSecondsLeft] = useState(
-    paymentLinkData?.polling_timeout ?? null
+const noop = () => {};
+
+function getSecondsFromExpiry(expiresAt) {
+  if (!expiresAt) return null;
+
+  const expiryTime = new Date(expiresAt).getTime();
+  if (Number.isNaN(expiryTime)) return null;
+
+  return Math.max(Math.ceil((expiryTime - Date.now()) / 1000), 0);
+}
+
+function getSecondsFromTimeout(timeout) {
+  if (timeout === undefined || timeout === null) return null;
+
+  const timeoutSeconds = Number(timeout);
+  return Number.isFinite(timeoutSeconds)
+    ? Math.max(Math.floor(timeoutSeconds), 0)
+    : null;
+}
+
+function getInitialSeconds(paymentLinkData, expiresAt) {
+  const expirySeconds = getSecondsFromExpiry(expiresAt);
+
+  if (expirySeconds !== null) {
+    return expirySeconds;
+  }
+
+  return getSecondsFromTimeout(paymentLinkData?.polling_timeout);
+}
+
+function CountDown({
+  paymentLinkData,
+  customClassName,
+  setLinkExpired = noop,
+  expiresAt,
+  hideIcon = false,
+  inline = false,
+}) {
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    getInitialSeconds(paymentLinkData, expiresAt)
   );
 
   useEffect(() => {
-    setSecondsLeft(paymentLinkData?.polling_timeout ?? null);
-  }, [paymentLinkData?.polling_timeout]);
+    setSecondsLeft(getInitialSeconds(paymentLinkData, expiresAt));
+  }, [expiresAt, paymentLinkData?.polling_timeout]);
 
   useEffect(() => {
-    if (secondsLeft === 0) {
+    if (secondsLeft === null) return;
+
+    if (secondsLeft <= 0) {
       setLinkExpired(true);
+      return;
     }
-    if (secondsLeft === null || secondsLeft <= 0) return;
+
     const interval = setInterval(() => {
       setSecondsLeft((prev) => {
-        if (prev <= 1) {
+        if (prev === null) return null;
+
+        const nextSeconds =
+          expiresAt && prev !== null
+            ? getSecondsFromExpiry(expiresAt)
+            : prev - 1;
+
+        if (nextSeconds <= 0) {
           clearInterval(interval);
+          setLinkExpired(true);
           return 0;
         }
-        return prev - 1;
+
+        return nextSeconds;
       });
     }, 1000);
+
     return () => clearInterval(interval);
-  }, [secondsLeft !== null]);
+  }, [expiresAt, secondsLeft !== null, setLinkExpired]);
 
   const formatTime = (secs) => {
     const minutes = Math.floor(secs / 60);
@@ -33,15 +83,18 @@ function CountDown({ paymentLinkData, customClassName, setLinkExpired }) {
     return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   };
 
+  const Container = inline ? "span" : "div";
+  const TimerWrapper = inline ? "span" : "div";
+
   return (
-    <div>
+    <Container>
       {secondsLeft !== null && (
-        <div className={customClassName}>
-          <Timer />
+        <TimerWrapper className={customClassName}>
+          {!hideIcon && <Timer />}
           <span>{formatTime(secondsLeft)}</span>
-        </div>
+        </TimerWrapper>
       )}
-    </div>
+    </Container>
   );
 }
 export default React.memo(CountDown);

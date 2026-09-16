@@ -6,10 +6,16 @@ import EmptyState from "../components/empty-state/empty-state";
 import { useGlobalStore, useGlobalTranslation } from "fdk-core/utils";
 import SocailMedia from "../components/socail-media/socail-media";
 import { useLocation } from "react-router-dom";
-import { sanitizeHTMLTag, isRunningOnClient } from "../helper/utils";
+import {
+  sanitizeHTMLTag,
+  isRunningOnClient,
+  getCustomFontSize,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
 import { useThemeConfig } from "../helper/hooks";
 import { getHelmet } from "../providers/global-provider";
 import "../styles/blog-details.global.less";
+
 function decodeHTMLEntities(html) {
   if (!html || !isRunningOnClient()) return html;
   try {
@@ -47,6 +53,25 @@ export function Component({ fpi, props }) {
   const configuration = useGlobalStore(fpi.getters.CONFIGURATION);
   const { globalConfig } = useThemeConfig({ fpi });
   const location = useLocation();
+  const isCustomTypography = props.typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(props.heading_font_size?.value || "38", "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(
+        props.description_font_size?.value || "14",
+        "description"
+      )
+    : undefined;
+  const typographyStyle = {
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--section-description-size": descriptionFontSize,
+      }),
+  };
 
   const brandName = sanitizeHTMLTag(
     globalConfig?.brand_name ||
@@ -164,6 +189,9 @@ export function Component({ fpi, props }) {
             getBlog={getBlog}
             isBlogDetailsLoading={isBlogDetailsLoading}
             SocailMedia={SocailMedia}
+            typographyStyle={
+              Object.keys(typographyStyle).length ? typographyStyle : undefined
+            }
           ></BlogPage>
         </div>
       )}
@@ -215,6 +243,58 @@ export const settings = {
       default: "",
       label: "t:resource.sections.blog.top_viewed_blogs",
       info: "",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "38",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "14",
+      info: "Only applied when preset is Custom.",
     },
     {
       id: "title",

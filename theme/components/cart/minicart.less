@@ -98,30 +98,43 @@
   }
 
   .thumbnailWrapper {
-    border-radius: 8px;
-    max-width: 83px;
+    border-radius: var(--itemImageRadius, 8px);
+    overflow: hidden;
+    flex-shrink: 0;
+    width: 83px;
+    aspect-ratio: var(--miniCartImageAspectRatio, 0.8);
 
     @media @mobile {
-      max-width: 75px;
+      width: 75px;
     }
   }
 
   .thumbnail {
     width: 100%;
-    object-fit: cover;
-    border-radius: 8px;
+    height: 100%;
+    display: block;
+    border-radius: var(--itemImageRadius, 8px);
     background: #f7f7f7;
+  }
+
+  .imageCover {
+    object-fit: cover;
+  }
+
+  .imageContain {
+    object-fit: contain;
   }
 
   .thumbnailFallback {
     width: 72px;
     height: 90px;
-    border-radius: 8px;
+    border-radius: var(--itemImageRadius, 8px);
     background: #f0f0f0;
   }
 
   .itemInfo {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -136,11 +149,13 @@
     font-size: 14px;
     font-weight: 600;
     line-height: normal;
+    .text-line-clamp();
   }
   .name {
     color: @TextBody;
     font-size: 12px;
     font-weight: 400;
+    .text-line-clamp(2);
   }
   .sizeAndColor {
     display: flex;
@@ -243,16 +258,16 @@
   }
 
   .freeGiftImage {
+    width: 36px;
     min-width: 36px;
     height: 36px;
-    border-radius: 4px;
+    border-radius: calc(var(--itemImageRadius, 8px) / 2);
     background: #f7f7f7;
     overflow: hidden;
 
     img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
       border-radius: inherit;
       display: block;
     }
@@ -261,7 +276,7 @@
   .freeGiftImageFallback {
     width: 36px;
     height: 36px;
-    border-radius: 4px;
+    border-radius: calc(var(--itemImageRadius, 8px) / 2);
     background: #f0f0f0;
   }
 
@@ -319,11 +334,55 @@
         align-items: center;
         gap: 8px;
 
+        > svg {
+          flex-shrink: 0;
+        }
+
         .couponTitleText {
           color: @TextHeading;
           font-weight: 600;
           line-height: 130%;
           flex: 1;
+        }
+
+        .appliedCouponContent {
+          display: flex;
+          flex: 1;
+          flex-direction: column;
+          align-items: flex-start;
+          min-width: 0;
+          gap: 4px;
+        }
+
+        .showMoreCouponsBtn,
+        .hideCouponsBtn,
+        .removeAppliedCouponBtn {
+          padding: 0;
+          border: 0;
+          background: transparent;
+          color: @ButtonLink;
+          cursor: pointer;
+          font-weight: 500;
+        }
+
+        .showMoreCouponsBtn {
+          font-size: 14px;
+          line-height: 130%;
+          text-align: left;
+        }
+
+        .hideCouponsBtn,
+        .removeAppliedCouponBtn {
+          flex-shrink: 0;
+          font-size: 14px;
+          line-height: 140%;
+        }
+
+        .removeAppliedCouponBtn {
+          &:disabled {
+            cursor: not-allowed;
+            opacity: 0.5;
+          }
         }
 
         .couponToggleBtn {
@@ -594,7 +653,7 @@
       border: 1px solid @ButtonPrimary;
       background: @ButtonPrimary;
       color: @ThemeAccentL5;
-      border-radius: 8px;
+      border-radius: @ButtonRadius;
       cursor: pointer;
       font-weight: 500;
       font-size: 12px;
@@ -616,7 +675,7 @@
       border: 1px solid @ButtonPrimary;
       background: @ButtonSecondary;
       color: @ButtonPrimary;
-      border-radius: 8px;
+      border-radius: @ButtonRadius;
       cursor: pointer;
       font-weight: 500;
       font-size: 14px;
@@ -635,7 +694,7 @@
       border: 1px solid @ButtonPrimary;
       background: @ButtonSecondary;
       color: @ButtonPrimary;
-      border-radius: 8px;
+      border-radius: @ButtonRadius;
       cursor: pointer;
       font-weight: 500;
       font-size: 12px;

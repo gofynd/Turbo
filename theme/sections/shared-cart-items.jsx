@@ -8,7 +8,7 @@ import "@gofynd/theme-template/page-layouts/cart/Components/free-gift-item/free-
 import "@gofynd/theme-template/pages/shared-cart/shared-cart-items.css";
 import styles from "../styles/sections/shared-cart-items.less";
 
-function Component() {
+function Component({ globalConfig = {} }) {
   const fpi = useFPI();
   const { bagItems } = useSharedCart(fpi);
 
@@ -29,6 +29,7 @@ function Component() {
             <div className={styles.freeGiftAligned}>
               <FreeGiftItem
                 item={bagItem.item}
+                globalConfig={globalConfig}
                 currencySymbol={
                   bagItem?.item?.price?.converted?.currency_symbol ?? "₹"
                 }

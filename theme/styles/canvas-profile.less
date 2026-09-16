@@ -63,9 +63,10 @@
     margin-bottom: 0.75rem;
   }
   .title {
-    font-size: 16px;
-    font-weight: 600;
-    color: @TextHeading;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
     margin: 0;
   }
 }
@@ -177,8 +178,10 @@
 }
 
 .sectionTitle {
-  font-size: 16px;
+  font-size: var(--section-heading-size, 16px);
   font-weight: 600;
+  font-weight: var(--section-heading-weight, 600);
+  text-transform: var(--section-heading-text-transform);
   line-height: 1.4;
   color: @TextHeading;
   margin: 0;
@@ -188,10 +191,20 @@
 }
 
 .titleCount {
-  margin-left: 8px;
-  display: inline-block;
   color: @TextBody;
+  font-size: 16px;
   font-weight: 500;
+  line-height: 1.4;
+  text-transform: none;
+}
+
+.titleText {
+  color: @TextHeading;
+  font-size: var(--section-heading-size, 16px);
+  font-weight: 600;
+  font-weight: var(--section-heading-weight, 600);
+  line-height: 1.4;
+  text-transform: var(--section-heading-text-transform);
 }
 
 .wishlistTitleContainer {
@@ -235,6 +248,13 @@
 }
 
 .emptyProfileStateIcon {
+  [fill="#0B9FA2"] {
+    fill: @TextBody;
+  }
+
+  [stroke="#0B9FA2"] {
+    stroke: @TextBody;
+  }
   path[fill="#0C9BA1"] {
     fill: @TextBody;
   }

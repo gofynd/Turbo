@@ -221,6 +221,24 @@ export const settings = {
       label: "t:resource.common.description",
     },
     {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "14",
+      info: "Only applied when preset is Custom.",
+    },
+    {
       id: "img_resize",
       label:
         "t:resource.sections.products_listing.image_size_for_tablet_desktop",
@@ -350,7 +368,6 @@ export const settings = {
         },
       ],
     },
-    
   ],
 };
 

@@ -202,7 +202,7 @@
       "id": "algolia_enabled",
       "label": "t:resource.settings_schema.search_and_recommendation_extension.enable",
       "default": false,
-      "info": "t:resource.settings_schema.search_and_recommendation_extension.enable",
+      "info": "t:resource.settings_schema.search_and_recommendation_extension.enable_info",
       "category": "t:resource.settings_schema.common.search_and_recommendation_extension"
     },
     {

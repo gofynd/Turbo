@@ -244,6 +244,7 @@ export function ThemeProvider({ children }) {
         --font-header: ${headerFontName};
         --section-bottom-padding: ${globalConfig?.section_margin_bottom}px;
         --imageRadius: ${globalConfig?.image_border_radius}px;
+        --itemImageRadius: ${globalConfig?.["item-image-border-radius"] ?? globalConfig?.image_border_radius}px;
         --badgeRadius: ${globalConfig?.badge_border_radius ?? 24}px;
         --buttonRadius: ${globalConfig?.button_border_radius}px;
         --productImgAspectRatio: ${getProductImgAspectRatio(globalConfig)};

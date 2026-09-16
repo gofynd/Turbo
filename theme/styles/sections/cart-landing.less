@@ -27,6 +27,10 @@
     .errorIcon {
       display: flex;
       margin-inline-end: 14px;
+
+      svg path {
+        fill: @TextBody;
+      }
     }
 
     .errMsg {
@@ -291,6 +295,24 @@
     height: 40px;
     min-width: 40px;
     cursor: pointer;
+  }
+}
+
+.Icon path {
+  fill: @TextBody;
+}
+
+:global([class*="chip-item__itemRemoveIcon___"] path) {
+  fill: @TextBody !important;
+}
+
+.emptyCartIcon {
+  svg [fill="var(--buttonPrimary)"] {
+    fill: @TextBody;
+  }
+
+  svg [stroke="var(--buttonPrimary)"] {
+    stroke: @TextBody;
   }
 }
 

@@ -38,33 +38,37 @@
 .title {
   //   font-family: "Playfair Display", serif;
   font-weight: 700;
-  font-size: 32px;
+  font-size: var(--section-heading-size, 32px);
+  font-weight: var(--section-heading-weight, 700);
+  text-transform: var(--section-heading-text-transform);
   line-height: 100%;
   color: @HeaderNav;
   letter-spacing: -0.96px;
   margin: 0;
 
   @media @tablet {
-    font-size: 28px;
+    font-size: var(--section-heading-size, 28px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
   }
 
   @media @mobile {
-    font-size: 28px;
+    font-size: var(--section-heading-size, 28px);
   }
 }
 
 .description {
   //   font-family: "Work Sans", sans-serif;
   font-weight: 400;
-  font-size: 14px;
-  line-height: 18px;
+  font-size: var(--section-description-size, 14px);
+  line-height: calc(var(--section-description-size, 14px) + 4px);
   color: @TextBody;
   letter-spacing: -0.28px;
   margin: 0;
 
   @media @mobile {
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--section-description-size, 12px);
+    line-height: calc(var(--section-description-size, 12px) + 4px);
     letter-spacing: -0.24px;
   }
 }

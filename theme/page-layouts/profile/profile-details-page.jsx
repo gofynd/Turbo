@@ -17,7 +17,7 @@ import { getAddressFromComponents } from "../../helper/utils";
 import AddPhoneModal from "@gofynd/theme-template/pages/profile/components/add-phone-modal/add-phone-modal";
 import "@gofynd/theme-template/pages/profile/components/add-phone-modal/add-phone-modal.css";
 
-function ProfileDetailsPage({ fpi }) {
+function ProfileDetailsPage({ fpi, title, typographyStyle }) {
   const { t } = useGlobalTranslation("translation");
   const navigate = useNavigate();
   const location = useLocation();
@@ -394,6 +394,8 @@ function ProfileDetailsPage({ fpi }) {
         userData={userData}
         onSave={handleSave}
         isLoading={isLoading}
+      title={title}
+      typographyStyle={typographyStyle}
         countryCode={defaultPhoneCountryCode}
         syncedMobileNumber={syncedMobileNumber}
       />

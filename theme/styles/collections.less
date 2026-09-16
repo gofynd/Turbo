@@ -13,16 +13,27 @@
     margin-bottom: 16px;
     word-wrap: break-word;
 
-    font-size: 36px;
+    font-size: var(--section-heading-size, 32px);
+    line-height: calc(var(--section-heading-size, 32px) + 2px);
     font-weight: 700;
-    line-height: normal;
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
     letter-spacing: -1.08px;
 
     @media @tablet {
-      font-size: 32px;
+      font-size: var(--section-heading-size, 32px);
       font-weight: 700;
-      line-height: 32px;
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 32px) + 2px);
       letter-spacing: -0.96px;
+    }
+
+    @media @desktop {
+      font-size: var(--section-heading-size, 36px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 36px) + 2px);
     }
   }
 
@@ -31,15 +42,15 @@
     text-align: center;
     word-wrap: break-word;
     color: @TextBody;
-    font-size: 12px;
+    font-size: var(--section-description-size, 12px);
+    line-height: calc(var(--section-description-size, 12px) + 4px);
     font-weight: 400;
-    line-height: 16px;
     letter-spacing: -0.24px;
 
     @media @desktop {
       margin-bottom: 24px;
-      font-size: 16px;
-      line-height: 20px;
+      font-size: var(--section-description-size, 16px);
+      line-height: calc(var(--section-description-size, 16px) + 4px);
       letter-spacing: -0.32px;
     }
   }

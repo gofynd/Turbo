@@ -6,8 +6,12 @@ import React, {
   useMemo,
 } from "react";
 import { useLocation } from "react-router-dom";
-import { useGlobalStore, useFPI, useNavigate } from "fdk-core/utils";
-import { useGlobalTranslation } from "fdk-core/utils";
+import {
+  useFPI,
+  useGlobalStore,
+  useGlobalTranslation,
+  useNavigate,
+} from "fdk-core/utils";
 import useOrdersListing from "../page-layouts/orders/useOrdersListing";
 import OrdersHeader from "../components/orders/order-header";
 import OrderShipment from "../components/orders/order-shipment";
@@ -25,7 +29,12 @@ import useInternational from "../components/header/useInternational";
 import { ORDER_LISTING } from "../queries/ordersQuery";
 import { useAddressFormSchema, useSnackbar } from "../helper/hooks";
 import { usePolling } from "../helper/hooks/usePolling";
-import { detectMobileWidth, getGroupedShipmentBags } from "../helper/utils";
+import {
+  detectMobileWidth,
+  getCustomFontSize,
+  getGroupedShipmentBags,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
 import styles from "../styles/canvas-profile.less";
 import ProfileEmptyState from "@gofynd/theme-template/pages/profile/components/empty-state/empty-state";
 import "@gofynd/theme-template/pages/profile/components/empty-state/empty-state.css";
@@ -65,6 +74,15 @@ export function Component({ props, blocks, preset, globalConfig }) {
   const { title = "My Orders", show_empty_state = true } = Object.fromEntries(
     Object.entries(props || {}).map(([key, obj]) => [key, obj?.value])
   );
+  const isCustomTypography = props.typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(props.heading_font_size?.value || "16", "heading")
+    : undefined;
+  const typographyStyle = {
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+  };
 
   useEffect(() => {
     const detectedMobile = detectMobileWidth();
@@ -234,7 +252,7 @@ export function Component({ props, blocks, preset, globalConfig }) {
         ? Number(queryParams.get("page_no"))
         : 1;
 
-      let values = {
+      const values = {
         pageNo,
         pageSize: DEFAULT_PAGE_SIZE || 20, // Ensure pageSize is always 20
       };
@@ -261,7 +279,8 @@ export function Component({ props, blocks, preset, globalConfig }) {
           ? Number(selected_date_filter)
           : DEFAULT_DATE_FILTER;
 
-        let fromDate, toDate;
+        let fromDate;
+        let toDate;
 
         // Handle "Today" (0 days) - start from today 00:00:00, end at end of today
         if (dateFilterValue === 0) {
@@ -334,7 +353,7 @@ export function Component({ props, blocks, preset, globalConfig }) {
 
     schema?.forEach((group) => {
       group?.fields?.forEach((field) => {
-        const key = field.key;
+        const { key } = field;
         const isRequired = field.required;
 
         if (!isRequired && updatedAddress.hasOwnProperty(key)) {
@@ -492,11 +511,14 @@ export function Component({ props, blocks, preset, globalConfig }) {
   );
 
   return (
-    <div className={styles.canvasSection}>
+    <div
+      className={styles.canvasSection}
+      style={Object.keys(typographyStyle).length ? typographyStyle : undefined}
+    >
       <Breadcrumb breadcrumb={breadcrumbItems} />
       <OrdersHeader
         filters={ordersList?.filters}
-        title={ordersHeaderTitle}
+        title={sectionTitle}
         subtitle={getOrdersCount()}
         flag={false}
       />
@@ -589,6 +611,50 @@ export const settings = {
       id: "title",
       label: "Section Title",
       default: "My Orders",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "16",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
     },
     {
       type: "checkbox",

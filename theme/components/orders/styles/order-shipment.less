@@ -26,6 +26,12 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
+
+  @media @mobile {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
 }
 
 .orderInfo {
@@ -81,7 +87,7 @@
 
 .productImage {
   width: 100px;
-  height: 100px;
+  aspect-ratio: var(--orderImageAspectRatio, 0.8);
   flex-shrink: 0;
   border-radius: @ItemImageRadius;
   overflow: hidden;
@@ -94,7 +100,6 @@
 
   @media @mobile {
     width: 80px;
-    height: 80px;
   }
 }
 
@@ -227,4 +232,64 @@
   font-size: 12px;
   line-height: 1.4;
   color: @SuccessText;
+}
+
+.splitPaymentActions {
+  align-self: flex-start;
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+
+  @media @mobile {
+    align-self: stretch;
+    flex-direction: column;
+    width: 100%;
+  }
+}
+
+.processRemainingButton {
+  flex-shrink: 0;
+  margin-top: 0;
+  padding: 8px 12px;
+  border: 1px solid @ButtonPrimary;
+  border-radius: @ButtonRadius;
+  background: @ButtonPrimary;
+  color: @ButtonSecondary;
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  &::after {
+    content: "Retry Payment";
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    white-space: nowrap;
+  }
+
+  @media @mobile {
+    width: 100%;
+    white-space: normal;
+  }
+}
+
+.cancelPaymentButton {
+  .processRemainingButton();
+  background: @ButtonSecondary;
+  color: @ButtonPrimary;
+  border: 1px solid @ButtonPrimary;
+  padding: 8px 12px;
+  &::after {
+    content: "Cancel Payment";
+  }
 }

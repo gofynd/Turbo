@@ -25,10 +25,11 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
   const includesIgnoreCase = (str = "", keyword = "") =>
     str?.toLowerCase()?.includes(keyword?.toLowerCase());
 
-  const fetchRefundModes = async (quantity = null) => {
+  const fetchRefundModes = async (quantity = null, nextState = null) => {
     const url = window.location.href;
     let match = url.match(/update\/(\d+)\/(return|cancel)/);
     let shipmentId = match?.[1];
+    const updateType = match?.[2];
 
     if (!shipmentId) {
       match = url.match(/\/shipment\/(\d+)/);
@@ -36,16 +37,41 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
     }
 
     const urlParams = new URLSearchParams(window.location.search);
-    const bagId = Number(urlParams.get("selectedBagId"));
-    const bag = shipmentDetails?.bags?.find((item) => item?.id === bagId);
-    const lineNumbers = bag
-      ? [
-          {
-            line_number: bag.line_number,
-            quantity: quantity !== null ? quantity : bag.quantity,
-          },
-        ]
-      : [];
+    const selectedBagId = urlParams.get("selectedBagId")?.split(",")?.[0];
+    const bagId = Number(selectedBagId);
+    const bags = shipmentDetails?.bags || [];
+    const selectedBag = bags.find((item) => item?.id === bagId);
+    const bundleGroupId = selectedBag?.bundle_details?.bundle_group_id;
+    const allowPartialReturn =
+      selectedBag?.bundle_details?.return_config?.allow_partial_return;
+    const isCancellation =
+      params?.type === "cancel" || location.pathname.includes("/cancel");
+    const shouldIncludeFullBundle =
+      bundleGroupId && (isCancellation || allowPartialReturn === false);
+    let selectedBags = [];
+    if (shouldIncludeFullBundle) {
+      selectedBags = bags.filter(
+        (bag) => bag?.bundle_details?.bundle_group_id === bundleGroupId
+      );
+    } else if (selectedBag) {
+      selectedBags = [selectedBag];
+    }
+    const lineNumbers = selectedBags.map((bag) => {
+      let bagQuantity = bag.quantity;
+      if (!shouldIncludeFullBundle && quantity !== null) {
+        bagQuantity = quantity;
+      }
+      return {
+        line_number: bag.line_number,
+        quantity: bagQuantity,
+      };
+    });
+    let resolvedNextState = nextState;
+    if (!resolvedNextState && updateType === "cancel") {
+      resolvedNextState = "cancelled_customer";
+    } else if (!resolvedNextState && updateType === "return") {
+      resolvedNextState = "return_initiated";
+    }
     if (!shipmentId) {
       showSnackbar("Shipment ID is missing", "error");
       return;
@@ -57,6 +83,7 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
       const res = await fpi.executeGQL(GET_REFUND_MODES, {
         shipmentId,
         lineNumbers,
+        nextState: resolvedNextState,
       });
 
       const { data } = res;
@@ -92,14 +119,10 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
         orderId,
         shipmentId,
       };
-      console.log(variables, "variable");
 
       const res = await fpi.executeGQL(GET_REFUND_BENEFICIARIES, variables);
-      console.log(res, "resresres");
       const { data } = res;
-      console.log(data, "datadatadatadata");
       const beneficiariesData = data?.refund?.order_user_beneficiaries;
-      console.log(beneficiariesData, "beneficiariesDatabeneficiariesData");
       setRefundBeneficiaries(beneficiariesData);
     } catch (error) {
       showSnackbar(

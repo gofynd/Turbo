@@ -7,6 +7,9 @@ export const GET_SHIPMENT_DETAILS = `query shipment(
         meta
       }
       awb_no
+      order {
+      meta
+      }
       beneficiary_details
       can_break
       can_cancel

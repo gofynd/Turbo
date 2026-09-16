@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { FDKLink } from "fdk-core/components";
 import styles from "./site-map.less";
 import useSiteMap from "../../page-layouts/site-map/useSiteMap";
-import Loader from "../../components/loader/loader";
+import Loader from "../loader/loader";
 
 const SitemapItem = ({ to, label }) => (
   <div className={styles.sitemapItem}>
@@ -39,20 +39,13 @@ const SitemapSection = ({
   </div>
 );
 
-function SiteMap({ props }) {
+function SiteMap({ props, typographyStyle }) {
   const { sitemapSections, loading: isLoading } = useSiteMap();
   const containerRef = useRef(null);
- 
 
-
-
-  
   return (
-    <div className={styles.sitemapWrapper}>
-      <div
-        className={styles.sitemapContainer}
-       
-      >
+    <div  className={styles.sitemapWrapper} style={typographyStyle}>
+      <div className={styles.sitemapContainer}>
         <div className={styles.sitemapTitle}>{props?.sitemap_text?.value}</div>
 
         <div ref={containerRef} className={styles.sitemapSections}>

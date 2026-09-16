@@ -5,6 +5,10 @@
   text-align: center;
   margin-bottom: 32px;
   padding-inline: @SectionInlinePaddingDesktop;
+  font-size: var(--section-heading-size, 28px);
+  font-weight: var(--section-heading-weight, 700);
+  text-transform: var(--section-heading-text-transform);
+  line-height: calc(var(--section-heading-size, 28px) + 2px);
 
   @media @tablet {
     margin-bottom: 24px;
@@ -13,6 +17,13 @@
 
   @media @mobile {
     padding-inline: @SectionInlinePaddingMobile;
+  }
+
+  @media @desktop {
+    font-size: var(--section-heading-size, 32px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
+    line-height: calc(var(--section-heading-size, 32px) + 2px);
   }
 }
 

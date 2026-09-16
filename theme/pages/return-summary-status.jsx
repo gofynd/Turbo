@@ -23,7 +23,7 @@ const getRefundIcon = (displayName) => {
   if (includesIgnoreCase(displayName, "upi")) return <UpiIcon />;
   if (includesIgnoreCase(displayName, "store")) return <StoreCredit />;
   if (includesIgnoreCase(displayName, "source")) return <RefundToSourceIcon />;
-  return null;
+  return <RefundToSourceIcon />;
 };
 
 const getRefundText = (item, shipmentDetails, t, currencySymbol) => {
@@ -87,7 +87,15 @@ const getRefundText = (item, shipmentDetails, t, currencySymbol) => {
     );
   }
 
-  return null;
+  return (
+    <h5>
+      <span className={styles.headingText}>{baseAmount}</span>{" "}
+      {t("resource.refund_order.refund_adjustment_will_be_processed_via", {
+        display_name:
+          display_name || t("resource.refund_order.selected_payment_mode"),
+      })}
+    </h5>
+  );
 };
 
 const RequestSubmittedSection = ({

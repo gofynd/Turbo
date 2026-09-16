@@ -202,6 +202,7 @@
               }
             }
             .shareIcon {
+              color: @TextBody;
               cursor: pointer;
               svg {
                 g > path {
@@ -364,6 +365,7 @@
             .scaleIcon {
               width: 25px;
               height: 12px;
+              color: @TextBody;
             }
           }
         }
@@ -456,6 +458,7 @@
         height: 24px;
         width: 24px;
         flex: 0 0 24px;
+        fill: @TextBody;
       }
 
       .rotateArrow {
@@ -514,7 +517,7 @@
       @media @desktop {
         &:hover {
           .cartIcon {
-            fill: @ButtonSecondary;
+            fill: @TextBody;
           }
         }
       }
@@ -527,7 +530,7 @@
         height: 18px;
         width: 18px;
         margin-inline-end: 5px;
-        fill: @ButtonPrimary;
+        fill: @TextBody;
         transition: all 0.4s;
       }
     }
@@ -580,7 +583,7 @@
   align-items: center;
   border: 0.8px solid transparent;
   svg > path {
-    fill: @ButtonSecondary;
+    fill: @TextBody;
   }
   &__icon {
     width: 16px;
@@ -598,6 +601,11 @@
     height: 16px;
     margin-inline-end: 4px;
   }
+}
+
+.dropdownArrow {
+  color: @TextBody;
+  fill: @TextBody;
 }
 
 .customBtn {
@@ -952,7 +960,7 @@
       inset-inline-start: 0;
 
       line {
-        stroke: @DividerStokes;
+        stroke: @TextBody;
         stroke-width: 1;
       }
     }

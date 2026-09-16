@@ -114,7 +114,6 @@ function Component({ props = {} }) {
       );
     }
   };
-  console.log(pageConfig, "pageConfig");
 
   return (
     <ContactPage
@@ -132,6 +131,64 @@ function Component({ props = {} }) {
 export const settings = {
   label: "t:resource.sections.contact_us.contact_us",
   props: [
+    {
+      type: "text",
+      id: "title",
+      label: "Section Title",
+      default: "Contact Us",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "32",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "14",
+      info: "Only applied when preset is Custom.",
+    },
     {
       id: "align_image",
       type: "select",

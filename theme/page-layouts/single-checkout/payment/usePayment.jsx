@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   useGlobalStore,
   useGlobalTranslation,
@@ -13,7 +13,12 @@ import {
   UPDATE_CART_BREAKUP,
   VALID_UPI,
 } from "../../../queries/checkoutQuery";
-import { numberWithCommas, isRunningOnClient } from "../../../helper/utils";
+import { CHECKOUT_CART as SPLIT_CHECKOUT_CART } from "fdk-store/lib/store/utils/util";
+import {
+  numberWithCommas,
+  isRunningOnClient,
+  roundToDecimals,
+} from "../../../helper/utils";
 import {
   RESEND_OR_CANCEL_PAYMENT,
   CHECK_AND_UPDATE_PAYMENT_STATUS,
@@ -26,10 +31,164 @@ import {
   CREATE_PAYMENT_LINK,
 } from "../../../queries/paymentLinkQuery";
 
-import { CART_DETAILS, VALIDATE_COUPON } from "../../../queries/cartQuery";
+import {
+  CART_DETAILS,
+  REMOVE_COUPON,
+  VALIDATE_COUPON,
+} from "../../../queries/cartQuery";
 import { fetchCartDetails } from "../../cart/useCart";
 import { useSnackbar } from "../../../helper/hooks";
-import { REMOVE_COUPON } from "../../../queries/cartQuery";
+import { shouldSkipDuplicatePaymentModeRoutesRequest } from "../../../helper/paymentModeRoutes";
+
+function getSplitCreatePaymentOrder(response) {
+  return (
+    response?.payload?.data?.createPaymentOrder ||
+    response?.payload?.data?.data?.createPaymentOrder ||
+    response?.payload?.createPaymentOrder ||
+    response?.data?.createPaymentOrder ||
+    response?.data?.data?.createPaymentOrder ||
+    response?.createPaymentOrder ||
+    {}
+  );
+}
+
+function getSplitCheckoutOrderId(response) {
+  const createPaymentOrder = getSplitCreatePaymentOrder(response);
+  const checkoutCart =
+    response?.payload?.data?.checkoutCart ||
+    response?.payload?.checkoutCart ||
+    response?.data?.checkoutCart ||
+    response?.checkoutCart ||
+    {};
+  const checkoutData = checkoutCart?.data || {};
+
+  return (
+    createPaymentOrder?.data?.order_id ||
+    createPaymentOrder?.order_id ||
+    checkoutCart?.order_id ||
+    checkoutCart?.orderId ||
+    checkoutCart?.cart?.order_id ||
+    checkoutData?.order_id ||
+    checkoutData?.merchant_order_id ||
+    response?.payload?.data?.order_id ||
+    response?.payload?.order_id ||
+    response?.data?.order_id ||
+    response?.order_id ||
+    ""
+  );
+}
+
+function getNumericSplitAmount(amount) {
+  const numericAmount = Number(String(amount || "").replace(/[^\d.]/g, ""));
+
+  return Number.isFinite(numericAmount) ? roundToDecimals(numericAmount, 2) : 0;
+}
+
+function isSplitPayValue(value) {
+  return value === true || String(value).toLowerCase() === "true";
+}
+
+function getFirstDefinedValue(...values) {
+  return values.find((value) => value !== undefined && value !== null);
+}
+
+function isSplitPaymentMode(paymentOption) {
+  return (
+    paymentOption?.name === "SPLIT" ||
+    paymentOption?.code === "SPLIT" ||
+    paymentOption?.merchant_code === "SPLIT"
+  );
+}
+
+function getSplitPaymentOption(paymentOptionData) {
+  return paymentOptionData?.payment_option?.find((option) => {
+    return (
+      isSplitPaymentMode(option) ||
+      option?.list?.some((paymentOption) => isSplitPaymentMode(paymentOption))
+    );
+  });
+}
+
+function getSplitPaymentListItem(splitPaymentOption) {
+  return (
+    splitPaymentOption?.list?.find((paymentOption) =>
+      isSplitPaymentMode(paymentOption)
+    ) ||
+    splitPaymentOption?.list?.[0] ||
+    {}
+  );
+}
+
+const SPLIT_ORDER_STORAGE_KEY = "splitPaymentOrderId";
+const SPLIT_PAYMENT_EXPIRY_MESSAGE =
+  "split payment transaction time limit has expired";
+const SPLIT_ORDER_ID_ERROR_MARKERS = [
+  SPLIT_PAYMENT_EXPIRY_MESSAGE,
+  "order_id",
+  "order id",
+  "split order",
+];
+const SPLIT_ORDER_ID_RETRY_MARKERS = [
+  "already reached",
+  "expired",
+  "invalid",
+  "not found",
+  "time limit",
+  "timed out",
+  "transaction",
+];
+
+function getFirstErrorMessage(errors) {
+  if (!Array.isArray(errors)) {
+    return "";
+  }
+
+  const error = errors.find((item) => item?.message || item?.details?.message);
+
+  return error?.message || error?.details?.message || "";
+}
+
+function getSplitPaymentResponseMessages(response) {
+  return [
+    response?.payload?.message || response?.error?.message || response?.message,
+    getFirstErrorMessage(response?.errors),
+    getFirstErrorMessage(response?.payload?.errors),
+    getFirstErrorMessage(response?.payload?.data?.errors),
+    getFirstErrorMessage(response?.data?.errors),
+    getFirstErrorMessage(response?.data?.data?.errors),
+  ].filter(Boolean);
+}
+
+function getSplitPaymentErrorMessage(response) {
+  return getSplitPaymentResponseMessages(response)[0] || "";
+}
+
+function isSplitPaymentOrderExpiredResponse(response) {
+  return getSplitPaymentResponseMessages(response).some((message) =>
+    isSplitPaymentOrderIdErrorMessage(message)
+  );
+}
+
+function isSplitPaymentOrderIdErrorMessage(message) {
+  const normalizedMessage = String(message || "").toLowerCase();
+
+  if (!normalizedMessage) {
+    return false;
+  }
+
+  if (normalizedMessage.includes(SPLIT_PAYMENT_EXPIRY_MESSAGE)) {
+    return true;
+  }
+
+  const hasOrderIdMarker = SPLIT_ORDER_ID_ERROR_MARKERS.some((marker) =>
+    normalizedMessage.includes(marker)
+  );
+  const hasRetryMarker = SPLIT_ORDER_ID_RETRY_MARKERS.some((marker) =>
+    normalizedMessage.includes(marker)
+  );
+
+  return hasOrderIdMarker && hasRetryMarker;
+}
 
 const usePayment = (fpi) => {
   const { t } = useGlobalTranslation("translation");
@@ -38,6 +197,7 @@ const usePayment = (fpi) => {
   const bagData = useGlobalStore(fpi?.getters?.CART_ITEMS);
   const loggedIn = useGlobalStore(fpi.getters.LOGGED_IN);
   const [selectedTab, setSelectedTab] = useState("");
+  const skipNextCodResetRef = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isQrCodeLoading, setIsQrCodeLoading] = useState(false);
   const [isUPIError, setUPIError] = useState(false);
@@ -56,10 +216,77 @@ const usePayment = (fpi) => {
   const billing_address_id = searchParams.get("billing_address_id");
   const buyNow = JSON.parse(searchParams?.get("buy_now") || "false");
   const address_id = searchParams.get("address_id");
+  const splitOrderIdFromParams =
+    searchParams.get("split_order_id") || searchParams.get("order_id") || "";
+  const isResumeSplitCheckout = isSplitPayValue(
+    searchParams.get("resumeSplit")
+  );
+  const isSplitCodCheckoutFromParams = isSplitPayValue(
+    searchParams.get("split_cod") || searchParams.get("splitCod")
+  );
+  const splitResumeAmount = getNumericSplitAmount(
+    searchParams.get("remaining_amount") || searchParams.get("amount")
+  );
 
   const disbaleCheckout = useGlobalStore(fpi?.getters?.SHIPMENTS);
   const customValue = useGlobalStore(fpi?.getters?.CUSTOM_VALUE) || {};
-  const { shared_cart_staff_data = null } = customValue;
+  const {
+    checkoutSplitPaymentAmount = "",
+    checkoutSplitCodPaymentActive = false,
+    checkoutSplitPaymentOrderId = "",
+    checkoutSplitPaymentRemainingAmount = "",
+    checkoutSplitPaymentSelected = false,
+    checkoutSplitPaymentUseRemainingAmount = false,
+    shared_cart_staff_data = null,
+    splitPay = false,
+  } = customValue;
+  const checkoutSplitPaymentRemainingValue = getNumericSplitAmount(
+    checkoutSplitPaymentRemainingAmount
+  );
+  const resolvedSplitResumeAmount = isResumeSplitCheckout
+    ? checkoutSplitPaymentRemainingValue || splitResumeAmount
+    : splitResumeAmount;
+  const resolvedSplitPaymentOrderId =
+    checkoutSplitPaymentOrderId || splitOrderIdFromParams;
+  const isCheckoutSplitPaymentSelected = isSplitPayValue(
+    checkoutSplitPaymentSelected
+  );
+  const hasCheckoutSplitPaymentAmount = Boolean(
+    String(checkoutSplitPaymentAmount || "").trim()
+  );
+  const splitPaymentOption = getSplitPaymentOption(paymentOption);
+  const splitPaymentListItem = getSplitPaymentListItem(splitPaymentOption);
+  const splitConfiguration =
+    paymentOption?.payment_flows?.fynd?.split_configuration ||
+    paymentOption?.paymentFlows?.fynd?.splitConfiguration ||
+    splitPaymentOption?.payment_flows?.fynd?.split_configuration ||
+    splitPaymentOption?.paymentFlows?.fynd?.splitConfiguration ||
+    splitPaymentListItem?.payment_flows?.fynd?.split_configuration ||
+    splitPaymentListItem?.paymentFlows?.fynd?.splitConfiguration ||
+    splitPaymentListItem?.split_configuration ||
+    splitPaymentListItem?.splitConfiguration ||
+    {};
+  const isSplitCodAvailable =
+    !isResumeSplitCheckout &&
+    isSplitPayValue(splitPaymentListItem?.is_split_cod_available ?? false);
+  const isSplitPayEnabled =
+    isSplitPayValue(splitPay) ||
+    (isCheckoutSplitPaymentSelected && hasCheckoutSplitPaymentAmount);
+  const isSplitCodPaymentActive = isSplitPayValue(
+    checkoutSplitCodPaymentActive
+  );
+  const splitPaymentConfigForOrder = {
+    ...(splitPaymentOption || {}),
+    ...(splitPaymentListItem || {}),
+    isSplitCodOrder: isSplitCodPaymentActive,
+    isSplitCodAvailable,
+    is_split_cod_available: isSplitCodAvailable,
+  };
+  const shouldUseSplitPaymentForCheckout = isSplitPayEnabled;
+  const shouldHideCodOption =
+    !isResumeSplitCheckout &&
+    ((isSplitCodAvailable && isSplitCodPaymentActive) ||
+      (!isSplitCodAvailable && isSplitPayEnabled));
   const { currentStep = null, validateCouponPayload } = useGlobalStore(
     fpi.getters.CUSTOM_VALUE
   );
@@ -88,6 +315,14 @@ const usePayment = (fpi) => {
       }
     }
   }, [fpi, shared_cart_staff_data]);
+
+  useEffect(() => {
+    if (!splitOrderIdFromParams || checkoutSplitPaymentOrderId) {
+      return;
+    }
+
+    fpi.custom.setValue("checkoutSplitPaymentOrderId", splitOrderIdFromParams);
+  }, [checkoutSplitPaymentOrderId, fpi, splitOrderIdFromParams]);
 
   // Helper function to build staff data payload (only includes if data exists and is valid)
   const getStaffPayload = () => {
@@ -131,11 +366,31 @@ const usePayment = (fpi) => {
   const [paymentLinkData, setPaymentLinkData] = useState([]);
   const [isApiLoading, setIsApiLoading] = useState(true);
   const [creditUpdating, setCreditUpdating] = useState(false);
-  const [callOnce, setCallOnce] = useState(false);
   const [mopSelectionLoading, setMopSelectionLoading] = useState(false);
   const { showSnackbar } = useSnackbar();
   const navigate = useNavigate();
   const { isCouponValid = true } = useGlobalStore(fpi.getters.CUSTOM_VALUE);
+
+  function persistSplitPaymentOrderId(orderId = "") {
+    const normalizedOrderId = String(orderId || "").trim();
+
+    fpi.custom.setValue("checkoutSplitPaymentOrderId", normalizedOrderId);
+
+    if (!isRunningOnClient()) {
+      return;
+    }
+
+    try {
+      if (normalizedOrderId) {
+        sessionStorage.setItem(SPLIT_ORDER_STORAGE_KEY, normalizedOrderId);
+      } else {
+        sessionStorage.removeItem(SPLIT_ORDER_STORAGE_KEY);
+      }
+    } catch (error) {
+      // Ignore storage failures and keep the in-memory custom state as source.
+    }
+  }
+
   const handleIsQrCodeLoading = (value) => {
     setIsQrCodeLoading(value);
   };
@@ -169,8 +424,7 @@ const usePayment = (fpi) => {
 
       const displayValues =
         response?.data?.selectPaymentMode?.breakup_values?.display ?? [];
-      const [mrpTotal, subTotal, storeCredit, total] = displayValues;
-      setBreakupValues([mrpTotal, subTotal, storeCredit, total]);
+      setBreakupValues(displayValues);
       if (!isCouponValid && bagData?.breakup_values?.coupon?.uid) {
         const isCouponRemoved = await fpi.executeGQL(REMOVE_COUPON, {
           buyNow,
@@ -188,7 +442,8 @@ const usePayment = (fpi) => {
         includeBreakup: true,
         includeCodCharges: true,
       };
-      await fpi?.executeGQL?.(CART_DETAILS, cartPayload);
+      const cartResponse = await fpi?.executeGQL?.(CART_DETAILS, cartPayload);
+      return { response, cartResponse };
     } catch (error) {
       console.error("selectPaymentMode failed", error);
     } finally {
@@ -247,6 +502,11 @@ const usePayment = (fpi) => {
     for (const [key, value] of searchParams.entries()) {
       queryParams[key] = value;
     }
+    if (isSplitPayEnabled) {
+      queryParams.splitPay = "true";
+    } else {
+      delete queryParams.splitPay;
+    }
     return queryParams;
   }
 
@@ -255,10 +515,260 @@ const usePayment = (fpi) => {
     if (enableLinkPaymentOption) {
       return paymentLinkData?.amount;
     }
+    if (
+      isSplitPayEnabled &&
+      resolvedSplitPaymentOrderId &&
+      resolvedSplitResumeAmount
+    ) {
+      return resolvedSplitResumeAmount;
+    }
     const totalObj = bagData?.breakup_values?.display?.find(
       (item) => item.key === "total"
     );
     return totalObj?.value;
+  };
+  const createSplitOrder = async ({ amount, splitPaymentConfig = {} } = {}) => {
+    const splitAmount = getNumericSplitAmount(amount);
+    const resolvedCartId =
+      cart_id ||
+      splitPaymentConfig?.cart_id ||
+      splitPaymentConfig?.cartId ||
+      bagData?.id ||
+      cart?.id;
+    const resolvedAddressId =
+      address_id ||
+      splitPaymentConfig?.address_id ||
+      splitPaymentConfig?.addressId ||
+      customValue?.selectedAddress?.id;
+    const resolvedBillingAddressId =
+      billing_address_id ||
+      splitPaymentConfig?.billing_address_id ||
+      splitPaymentConfig?.billingAddressId ||
+      resolvedAddressId;
+
+    if (!resolvedCartId || !resolvedAddressId) {
+      return null;
+    }
+
+    const splitMode =
+      splitPaymentConfig?.payment_mode ||
+      splitPaymentConfig?.paymentMode ||
+      splitPaymentConfig?.code ||
+      splitPaymentConfig?.name ||
+      "SPLIT";
+    const aggregator =
+      splitPaymentConfig?.aggregator ||
+      splitPaymentConfig?.aggregator_name ||
+      splitPaymentConfig?.aggregatorName ||
+      "Fynd";
+    const merchantCode =
+      splitPaymentConfig?.merchant_code ||
+      splitPaymentConfig?.merchantCode ||
+      splitMode;
+    const paymentIdentifier =
+      splitPaymentConfig?.payment_identifier ||
+      splitPaymentConfig?.paymentIdentifier ||
+      splitMode;
+    const isSplitCodOrder =
+      isSplitPayValue(splitPaymentConfig?.isSplitCodOrder) ||
+      isSplitPayValue(splitPaymentConfig?.is_split_cod_order);
+    const configuredPaymentMethods = Array.isArray(
+      splitPaymentConfig?.payment_methods
+    )
+      ? splitPaymentConfig.payment_methods
+      : [];
+    const appliedCreditNoteOption =
+      partialPaymentOption?.list?.find((option) =>
+        isSplitPayValue(option?.balance?.is_applied)
+      ) ||
+      partialPaymentOption?.list?.[0] ||
+      {};
+    const storeCreditBreakup = Array.isArray(breakUpValues)
+      ? breakUpValues.find((item) => item?.key === "store_credit")?.value
+      : (breakUpValues?.store_credit ??
+        bagData?.breakup_values?.display?.find(
+          (item) => item?.key === "store_credit"
+        )?.value);
+    const storeCreditBreakupAmount = getNumericSplitAmount(storeCreditBreakup);
+    const isCreditNoteAppliedForSplit =
+      isSplitPayValue(splitPaymentConfig?.isCreditNoteApplied) ||
+      isSplitPayValue(splitPaymentConfig?.is_credit_note_applied) ||
+      isSplitPayValue(customValue?.creditNoteApplied) ||
+      isSplitPayValue(isCreditNoteApplied) ||
+      storeCreditBreakupAmount > 0 ||
+      partialPaymentOption?.list?.some((option) =>
+        isSplitPayValue(option?.balance?.is_applied)
+      );
+    const configuredCreditNoteAmount = getNumericSplitAmount(
+      splitPaymentConfig?.creditNoteAmount ??
+        splitPaymentConfig?.credit_note_amount
+    );
+    const creditNoteAmount =
+      storeCreditBreakupAmount ||
+      configuredCreditNoteAmount ||
+      getNumericSplitAmount(
+        appliedCreditNoteOption?.balance?.account?.redeemable_balance?.amount
+      );
+    const currentSplitPaymentMethod = {
+      mode: splitMode,
+      name: splitMode,
+      payment: "required",
+      payment_meta: {
+        merchant_code: merchantCode,
+        payment_gateway: aggregator,
+        payment_identifier: paymentIdentifier,
+      },
+    };
+    const creditNoteMode =
+      partialPaymentOption?.name ||
+      appliedCreditNoteOption?.mode ||
+      appliedCreditNoteOption?.name ||
+      "CREDITNOTE";
+    const creditNotePaymentIdentifier =
+      appliedCreditNoteOption?.payment_identifier ||
+      appliedCreditNoteOption?.code ||
+      creditNoteMode;
+    const creditNotePayment = {
+      amount: creditNoteAmount,
+      mode: creditNoteMode,
+      name: creditNoteMode,
+      payment: "blocked",
+      payment_identifier: creditNotePaymentIdentifier,
+      payment_meta: {
+        merchant_code: appliedCreditNoteOption?.merchant_code || creditNoteMode,
+        payment_gateway:
+          appliedCreditNoteOption?.aggregator_name || "creditnote",
+        payment_identifier: creditNotePaymentIdentifier,
+      },
+    };
+    const paymentMethods = isCreditNoteAppliedForSplit
+      ? [
+          ...(configuredPaymentMethods.length
+            ? configuredPaymentMethods
+            : [currentSplitPaymentMethod]),
+          ...(configuredPaymentMethods.some(
+            (method) =>
+              method?.mode === creditNoteMode || method?.name === creditNoteMode
+          )
+            ? []
+            : [creditNotePayment]),
+        ]
+      : configuredPaymentMethods;
+    const checkoutParams = new URLSearchParams({
+      id: resolvedCartId,
+      address_id: resolvedAddressId,
+      failed: "true",
+    });
+    const successParams = new URLSearchParams(
+      isSplitCodOrder
+        ? {
+            splitPay: "true",
+            split_cod: "true",
+          }
+        : {
+            splitPay: "true",
+          }
+    );
+
+    if (isSplitCodOrder) {
+      successParams.set("split_cod", "true");
+      checkoutParams.set("splitPay", "true");
+      checkoutParams.set("split_cod", "true");
+    }
+
+    const successCallbackUrl = `${window.location.origin}/cart/order-status?${successParams.toString()}`;
+    const failureCallbackUrl = `${window.location.origin}/cart/checkout?${checkoutParams.toString()}`;
+    const staffPayload = getStaffPayload();
+    const shouldUseDirectSplitCheckout =
+      isCreditNoteAppliedForSplit && paymentMethods.length > 0;
+    if (!shouldUseDirectSplitCheckout && !fpi?.payment?.createSplitOrder) {
+      showSnackbar(
+        "TypeError: fpi.payment.createSplitOrder is not a function",
+        "error"
+      );
+      return null;
+    }
+
+    if (shouldUseDirectSplitCheckout && !fpi?.executeGQL) {
+      showSnackbar(t("resource.common.error_message"), "error");
+      return null;
+    }
+
+    try {
+      setIsPaymentLoading(true);
+      const response = shouldUseDirectSplitCheckout
+        ? await fpi.executeGQL(SPLIT_CHECKOUT_CART, {
+            cartCheckoutDetailRequestInput: {
+              id: resolvedCartId,
+              address_id: resolvedAddressId,
+              billing_address_id: resolvedBillingAddressId,
+              aggregator,
+              payment_mode: splitMode,
+              callback_url: successCallbackUrl,
+              failure_callback_url: failureCallbackUrl,
+              payment_methods: paymentMethods,
+              ...staffPayload,
+            },
+            ...(buyNow ? { buyNow } : {}),
+          })
+        : await fpi.payment.createSplitOrder({
+            cart_id: resolvedCartId,
+            ...(splitAmount ? { amount: splitAmount } : {}),
+            payment_mode: splitMode,
+            address_id: resolvedAddressId,
+            billing_address_id: resolvedBillingAddressId,
+            aggregator_name: aggregator,
+            payment_identifier: paymentIdentifier,
+            merchant_code: merchantCode,
+            payment: {
+              payment_meta: {
+                merchant_code: merchantCode,
+                payment_gateway: aggregator,
+                payment_identifier: paymentIdentifier,
+              },
+            },
+            paymentflow: {
+              merchant_code: merchantCode,
+              payment_gateway: aggregator,
+              payment_identifier: paymentIdentifier,
+            },
+            ...(paymentMethods.length
+              ? { payment_methods: paymentMethods }
+              : {}),
+            success_callback_url: successCallbackUrl,
+            failure_callback_url: failureCallbackUrl,
+            ...staffPayload,
+          });
+      const splitCheckoutCart =
+        response?.payload?.data?.checkoutCart ||
+        response?.payload?.checkoutCart ||
+        response?.data?.checkoutCart ||
+        response?.checkoutCart ||
+        {};
+
+      if (
+        shouldUseDirectSplitCheckout &&
+        splitCheckoutCart?.success === false
+      ) {
+        throw response;
+      }
+
+      const orderId = getSplitCheckoutOrderId(response);
+
+      if (orderId) {
+        persistSplitPaymentOrderId(orderId);
+      }
+
+      return {
+        orderId,
+        response,
+      };
+    } catch (error) {
+      console.error("Error creating split order:", error);
+      return null;
+    } finally {
+      setIsPaymentLoading(false);
+    }
   };
   const selectedTabData = enableLinkPaymentOption
     ? linkPaymentOptions?.find((optn) =>
@@ -410,7 +920,7 @@ const usePayment = (fpi) => {
       payment_meta: {
         merchant_code: currentSelection?.merchant_code ?? "",
         payment_gateway: currentSelection?.aggregator_name,
-        payment_identifier: vpa ? vpa : (currentSelection?.code ?? ""),
+        payment_identifier: vpa || currentSelection?.code || "",
       },
     };
   };
@@ -427,8 +937,12 @@ const usePayment = (fpi) => {
       vpa,
       selectedOtherPayment,
       selectedUpiIntentApp,
+      splitPaymentAmount,
+      splitPaymentOrderId,
+      forceSplitCodPayment,
       upiSaveForLaterChecked,
     } = paymentPayload;
+    const shouldForceSplitCodPayment = isSplitPayValue(forceSplitCodPayment);
 
     const MODES_WITHOUT_PAYMENT_CHECK = [
       "QR",
@@ -475,7 +989,7 @@ const usePayment = (fpi) => {
         payment_gateway: partialPaymentOption?.list[0]?.aggregator_name,
         payment_identifier: partialPaymentOption?.name,
       },
-      amount: Math.abs(store_credit),
+      amount: roundToDecimals(Math.abs(Number(store_credit) || 0), 2),
     };
 
     // --- Helpers ---
@@ -549,6 +1063,297 @@ const usePayment = (fpi) => {
       buy_now: buyNow,
     });
 
+    const isCodModeSelected = () => {
+      const selectedModes = [
+        mode,
+        selectedTabData?.name,
+        selectedTabData?.code,
+        selectedTabData?.display_name,
+        selectedTabData?.payment_mode,
+        selectedTabData?.payment_mode_id,
+      ].map((item) => String(item || "").toUpperCase());
+
+      return selectedModes.some(
+        (item) =>
+          item === "COD" ||
+          item.includes("CASH ON DELIVERY") ||
+          item.includes("CASH_ON_DELIVERY")
+      );
+    };
+    const getSplitPayAmount = () => {
+      const overrideSplitAmount = getNumericSplitAmount(splitPaymentAmount);
+
+      if (overrideSplitAmount) {
+        return overrideSplitAmount;
+      }
+
+      const enteredSplitAmount = getNumericSplitAmount(
+        checkoutSplitPaymentAmount
+      );
+      const shouldUseRemainingSplitAmount =
+        checkoutSplitPaymentUseRemainingAmount === true ||
+        String(checkoutSplitPaymentUseRemainingAmount).toLowerCase() === "true";
+      const shouldUseResumeCodAmount =
+        isResumeSplitCheckout && isCodModeSelected();
+
+      if (shouldUseRemainingSplitAmount || shouldUseResumeCodAmount) {
+        return resolvedSplitResumeAmount || enteredSplitAmount;
+      }
+
+      if (resolvedSplitResumeAmount) {
+        return enteredSplitAmount;
+      }
+
+      return enteredSplitAmount;
+    };
+
+    const shouldSubmitSplitPayment =
+      (shouldUseSplitPaymentForCheckout || shouldForceSplitCodPayment) &&
+      !enableLinkPaymentOption;
+    const hasActiveSplitOrder =
+      shouldSubmitSplitPayment &&
+      Boolean(splitPaymentOrderId || resolvedSplitPaymentOrderId);
+    const getSplitSessionValue = (key) => {
+      if (!isRunningOnClient()) {
+        return "";
+      }
+
+      try {
+        return sessionStorage.getItem(key) || "";
+      } catch (error) {
+        return "";
+      }
+    };
+    const isSplitCodPayment = () =>
+      isCodModeSelected() &&
+      (shouldForceSplitCodPayment ||
+        (isSplitCodAvailable &&
+          isSplitCodPaymentActive &&
+          hasActiveSplitOrder));
+    const isResumeSplitCodPayment = () =>
+      hasActiveSplitOrder &&
+      (isSplitCodCheckoutFromParams ||
+        (isResumeSplitCheckout && isCodModeSelected()));
+    const isSuccessfulSplitPaymentResponse = (response) => {
+      const responsePayload = response?.payload || response?.data || response;
+      const createPaymentOrder = getSplitCreatePaymentOrder(response);
+
+      return (
+        responsePayload?.success === true ||
+        createPaymentOrder?.success === true ||
+        Boolean(getSplitCheckoutOrderId(response))
+      );
+    };
+    const redirectToSplitOrderStatus = (response, options = {}) => {
+      const {
+        fallbackOrderId = "",
+        includeResumeSplitCod = false,
+        includeSplitCod = true,
+      } = options;
+      const orderId = getSplitCheckoutOrderId(response) || fallbackOrderId;
+
+      if (!orderId) {
+        return false;
+      }
+
+      const params = new URLSearchParams({
+        order_id: orderId,
+        splitPay: "true",
+        success: "true",
+      });
+      const setOptionalParam = (key, value) => {
+        if (value !== undefined && value !== null && String(value).trim()) {
+          params.set(key, String(value));
+        }
+      };
+
+      setOptionalParam("id", cart_id || cart?.id || bagData?.id);
+      setOptionalParam("address_id", address_id);
+      setOptionalParam("billing_address_id", billing_address_id || address_id);
+      setOptionalParam(
+        "split_order_id",
+        orderId || resolvedSplitPaymentOrderId
+      );
+      setOptionalParam(
+        "checkout_id",
+        getSplitSessionValue("splitPaymentCheckoutId") ||
+          cart_id ||
+          cart?.id ||
+          bagData?.id
+      );
+      setOptionalParam("split_cart_id", cart_id || cart?.id || bagData?.id);
+      setOptionalParam(
+        "total_splits",
+        getSplitSessionValue("splitPaymentTotalSplits")
+      );
+      setOptionalParam(
+        "remaining_amount",
+        resolvedSplitResumeAmount ||
+          getSplitSessionValue("splitPaymentRemainingAmount")
+      );
+      setOptionalParam(
+        "total_amount",
+        getSplitSessionValue("splitPaymentTotalAmount") || getTotalValue?.()
+      );
+      if (
+        includeSplitCod &&
+        (isSplitCodCheckoutFromParams ||
+          (isSplitCodAvailable &&
+            (isSplitCodPaymentActive || isSplitCodPayment())))
+      ) {
+        setOptionalParam("split_cod", "true");
+      }
+      if (includeResumeSplitCod) {
+        setOptionalParam("resume_split_cod", "true");
+      }
+
+      navigate(`/cart/order-status?${params.toString()}`, { replace: true });
+      return true;
+    };
+
+    const getSplitFailureCallbackUrl = ({ includeSplitCod = false } = {}) => {
+      const params = new URLSearchParams({
+        id: cart_id || cart?.id || bagData?.id || "",
+        address_id,
+        failed: "true",
+      });
+
+      if (includeSplitCod) {
+        params.set("splitPay", "true");
+        params.set("split_cod", "true");
+      } else if (isResumeSplitCheckout) {
+        params.set("resumeSplit", "true");
+      }
+
+      return `${window.location.origin}/cart/checkout?${params.toString()}`;
+    };
+
+    const submitPayment = async (payload) => {
+      if (!shouldSubmitSplitPayment) {
+        return fpi.payment.checkoutPayment(payload);
+      }
+
+      if (!fpi?.payment?.paySplit) {
+        showSnackbar(t("resource.common.error_message"), "error");
+        return Promise.resolve(null);
+      }
+
+      const amount = getSplitPayAmount();
+      // if (!amount) {
+      //   showSnackbar(t("resource.common.error_message"), "error");
+      //   return Promise.resolve(null);
+      // }
+
+      const splitOrderConfig = {
+        ...splitPaymentConfigForOrder,
+        isSplitCodOrder:
+          shouldForceSplitCodPayment ||
+          splitPaymentConfigForOrder.isSplitCodOrder,
+      };
+      let activeSplitOrderId =
+        splitPaymentOrderId || resolvedSplitPaymentOrderId;
+
+      if (!activeSplitOrderId && !isResumeSplitCheckout) {
+        const splitPaymentOrder = await createSplitOrder({
+          amount,
+          splitPaymentConfig: splitOrderConfig,
+        });
+
+        activeSplitOrderId = splitPaymentOrder?.orderId || "";
+      }
+
+      if (!activeSplitOrderId) {
+        showSnackbar(t("resource.common.error_message"), "error");
+        setIsPaymentLoading(false);
+        return Promise.resolve(null);
+      }
+
+      const paySplitWithOrder = async (orderId) => {
+        const splitPaymentPayload = {
+          order_id: orderId,
+          amount,
+          payment_mode: payload.payment_mode,
+          aggregator_name: payload.aggregator_name,
+          payment_identifier:
+            payload.payment_identifier ||
+            payload.payment?.code ||
+            payload.payment?.payment_mode_id ||
+            payload.payment?.card_id ||
+            payload.payment?.name ||
+            "",
+          merchant_code:
+            payload.merchant_code ||
+            payload.payment?.merchant_code ||
+            payload.payment?.code ||
+            "",
+          payment: payload.payment || {},
+          paymentflow: payload.paymentflow || {},
+          name: payload.name || payload.payment?.name || payload.payment_mode,
+          shipment_id: payload.shipment_id,
+          upi_app: payload.upi_app || "",
+          failure_callback_url: getSplitFailureCallbackUrl({
+            includeSplitCod:
+              isSplitCodCheckoutFromParams ||
+              (!isResumeSplitCheckout &&
+                isCodModeSelected() &&
+                (shouldForceSplitCodPayment || isSplitCodPaymentActive)),
+          }),
+        };
+
+        try {
+          return await fpi.payment.paySplit(splitPaymentPayload);
+        } catch (error) {
+          if (isSplitPaymentOrderExpiredResponse(error)) {
+            return error;
+          }
+
+          throw error;
+        }
+      };
+
+      const response = await paySplitWithOrder(activeSplitOrderId);
+
+      if (!isSplitPaymentOrderExpiredResponse(response)) {
+        return response;
+      }
+
+      const canCreateFreshSplitOrder =
+        !isResumeSplitCheckout && !splitOrderIdFromParams;
+
+      persistSplitPaymentOrderId("");
+
+      if (!canCreateFreshSplitOrder) {
+        const splitPaymentErrorMessage = getSplitPaymentErrorMessage(response);
+
+        if (isResumeSplitCheckout && splitPaymentErrorMessage) {
+          setErrorMessage(splitPaymentErrorMessage);
+        }
+
+        setIsPaymentLoading(false);
+        return response;
+      }
+
+      const splitPaymentOrder = await createSplitOrder({
+        amount,
+        splitPaymentConfig: splitOrderConfig,
+      });
+      const freshOrderId = splitPaymentOrder?.orderId || "";
+
+      if (!freshOrderId) {
+        setIsPaymentLoading(false);
+        return null;
+      }
+
+      const retryResponse = await paySplitWithOrder(freshOrderId);
+
+      if (isSplitPaymentOrderExpiredResponse(retryResponse)) {
+        setIsPaymentLoading(false);
+        return null;
+      }
+
+      return retryResponse;
+    };
+
     const withStoreCredit = (currentModeOfPayment, extra = {}) =>
       isStoreCreditApplied
         ? {
@@ -565,7 +1370,7 @@ const usePayment = (fpi) => {
     ) => {
       if (enableLinkPaymentOption) {
         const linkOrderInfo = await createLinkOrder(selected, modeOverride);
-        return fpi.payment.checkoutPayment({
+        return submitPayment({
           ...baseLinkCheckoutPayload(selected, modeOverride),
           success: linkOrderInfo?.success,
           ...linkDataFn(linkOrderInfo),
@@ -575,7 +1380,19 @@ const usePayment = (fpi) => {
     };
 
     const handleCheckoutError = (res, fallback) => {
-      if (res?.error?.message) setErrorMessage(res?.payload?.message);
+      const splitPaymentErrorMessage = getSplitPaymentErrorMessage(res);
+
+      if (isResumeSplitCheckout && splitPaymentErrorMessage) {
+        setErrorMessage(splitPaymentErrorMessage);
+      }
+
+      if (isSplitPaymentOrderExpiredResponse(res)) {
+        return fallback?.(res);
+      }
+
+      if (splitPaymentErrorMessage) {
+        setErrorMessage(splitPaymentErrorMessage);
+      }
       return fallback?.(res);
     };
 
@@ -603,13 +1420,13 @@ const usePayment = (fpi) => {
             name: code ?? "",
             payment: "required",
             payment_meta: {
-              merchant_code: merchant_code,
+              merchant_code,
               payment_gateway: aggregator_name || "Fynd",
               payment_identifier: code ?? "",
             },
           };
 
-          await fpi.payment.checkoutPayment({
+          await submitPayment({
             payment: partialPaymentOption?.list[0],
             id: cart_id,
             buy_now: buyNow,
@@ -639,7 +1456,7 @@ const usePayment = (fpi) => {
               selectedNewCardData,
               "CARD"
             );
-            const cardRes = await fpi.payment.checkoutPayment({
+            const cardRes = await submitPayment({
               ...baseLinkCheckoutPayload(selectedNewCardData, "CARD"),
               success: linkOrderInfo?.success,
               data: {
@@ -674,7 +1491,7 @@ const usePayment = (fpi) => {
               payload,
               selectedNewCardData
             );
-            const res = await fpi.payment.checkoutPayment({
+            const res = await submitPayment({
               ...options,
               aggregator_name: selectedNewCardData.aggregator_name,
               payment: {
@@ -723,7 +1540,7 @@ const usePayment = (fpi) => {
             selectedCard
           );
 
-          const res = await fpi.payment.checkoutPayment({
+          const res = await submitPayment({
             ...options,
             aggregator_name: selectedCard.aggregator_name,
             payment_identifier: selectedCard.card_id,
@@ -784,7 +1601,7 @@ const usePayment = (fpi) => {
               payload,
               selectedWallet
             );
-            return fpi.payment.checkoutPayment({
+            return submitPayment({
               ...baseCheckoutPayload(selectedWallet),
               ...options,
               ...withStoreCredit(currentModeOfPayment),
@@ -839,7 +1656,7 @@ const usePayment = (fpi) => {
           let finalres;
           if (enableLinkPaymentOption) {
             const linkOrderInfo = await createLinkOrder(selectedUPIData);
-            finalres = await fpi.payment.checkoutPayment({
+            finalres = await submitPayment({
               ...baseLinkCheckoutPayload(selectedUPIData),
               ...upiExtras,
               success: linkOrderInfo?.success,
@@ -859,7 +1676,7 @@ const usePayment = (fpi) => {
               selectedUPIData,
               vpa
             );
-            finalres = await fpi.payment.checkoutPayment({
+            finalres = await submitPayment({
               ...options,
               ...upiExtras,
               payment_methods: isStoreCreditApplied
@@ -897,7 +1714,7 @@ const usePayment = (fpi) => {
           let res;
           if (enableLinkPaymentOption) {
             const linkOrderInfo = await createLinkOrder(selectedQrData);
-            res = await fpi.payment.checkoutPayment({
+            res = await submitPayment({
               ...baseLinkCheckoutPayload(selectedQrData),
               payment: { ...selectedQrData },
               data: linkOrderInfo?.data,
@@ -910,7 +1727,7 @@ const usePayment = (fpi) => {
               payload,
               selectedQrData
             );
-            res = await fpi.payment.checkoutPayment({
+            res = await submitPayment({
               ...baseCheckoutPayload(selectedQrData),
               ...options,
               payment_mode: mode,
@@ -952,7 +1769,7 @@ const usePayment = (fpi) => {
               payload,
               selectedNB
             );
-            return fpi.payment.checkoutPayment({
+            return submitPayment({
               ...baseCheckoutPayload(selectedNB),
               ...options,
               queryParams: getQueryParams(),
@@ -997,7 +1814,7 @@ const usePayment = (fpi) => {
 
             // Get current mode of payment with proper payment_meta structure including payment_gateway
             const currentModeOfPayment = {
-              mode: mode,
+              mode,
               name: mode,
               payment: "required",
               payment_meta: {
@@ -1040,10 +1857,22 @@ const usePayment = (fpi) => {
             ...getStaffPayload(),
           };
 
-          const res = await fpi.payment.checkoutPayment({
+          const res = await submitPayment({
             ...basePayload,
             ...paymentMethodsConfig,
           });
+          if (
+            (isSplitCodPayment() || isResumeSplitCodPayment()) &&
+            isSuccessfulSplitPaymentResponse(res) &&
+            redirectToSplitOrderStatus(res, {
+              fallbackOrderId: resolvedSplitPaymentOrderId,
+              includeResumeSplitCod: false,
+              includeSplitCod: isSplitCodPayment() || isResumeSplitCodPayment(),
+            })
+          ) {
+            return;
+          }
+
           if (res?.error?.message) {
             setIsPaymentLoading(false);
             setErrorMessage(res?.payload?.message);
@@ -1080,7 +1909,7 @@ const usePayment = (fpi) => {
               payload,
               selectedPayLater
             );
-            return fpi.payment.checkoutPayment({
+            return submitPayment({
               ...baseCheckoutPayload(selectedPayLater),
               ...options,
               queryParams: getQueryParams(),
@@ -1117,7 +1946,7 @@ const usePayment = (fpi) => {
               payload,
               selectedCardless
             );
-            return fpi.payment.checkoutPayment({
+            return submitPayment({
               ...baseCheckoutPayload(selectedCardless),
               ...options,
               queryParams: getQueryParams(),
@@ -1171,7 +2000,7 @@ const usePayment = (fpi) => {
               payload,
               selectedOtherPayment
             );
-            return fpi.payment.checkoutPayment({
+            return submitPayment({
               ...options,
               merchant_code: selectedOtherPayment.code ?? "",
               payment: selectedOtherPayment,
@@ -1219,14 +2048,26 @@ const usePayment = (fpi) => {
 
   const PaymentOptionsList = () => {
     const tempOpt = [];
+    const isSplitResumePayment =
+      isSplitPayEnabled && Boolean(resolvedSplitPaymentOrderId);
     let orderedOptions = enableLinkPaymentOption
       ? linkPaymentOptions
       : orderBy(paymentOption?.payment_option, "display_priority", "asc");
 
-    orderedOptions = orderedOptions.filter((opt) => opt.flow === "custom");
+    orderedOptions = orderedOptions.filter((opt) =>
+      isSplitPayEnabled && !enableLinkPaymentOption
+        ? opt.name !== "SPLIT" && opt.flow !== "standard"
+        : opt.flow === "custom"
+    );
     orderedOptions = orderedOptions.filter(
       (opt) => !opt.list?.[0]?.partial_payment_allowed
     );
+    if (!isSplitResumePayment) {
+      orderedOptions = orderedOptions.filter((opt) => opt.name !== "SPLIT");
+    }
+    if (shouldHideCodOption) {
+      orderedOptions = orderedOptions.filter((opt) => opt.name !== "COD");
+    }
     // orderedOptions = orderedOptions.filter((opt) => opt.name !== "QR");
     orderedOptions?.forEach((optn) => {
       const data = PAYMENT_OPTIONS_SVG[optn.name];
@@ -1321,7 +2162,8 @@ const usePayment = (fpi) => {
         opt.name !== "NB" &&
         opt.name !== "CARDLESS_EMI" &&
         opt.name !== "PL" &&
-        opt.name !== "COD"
+        opt.name !== "COD" &&
+        opt.name !== "SPLIT"
       );
     });
     optn = optn?.filter?.((opt) => !opt.list?.[0]?.partial_payment_allowed);
@@ -1359,10 +2201,54 @@ const usePayment = (fpi) => {
     }
   };
 
+  const shouldSkipNextCodReset = () => {
+    if (!skipNextCodResetRef.current) {
+      return false;
+    }
+
+    skipNextCodResetRef.current = false;
+    return true;
+  };
+
+  const refreshPaymentOptionsFromCart = async (cartData) => {
+    if (!cartData) {
+      return;
+    }
+
+    const amount =
+      cartData?.breakup_values?.display?.find((item) => item.key === "total")
+        ?.value * 100 || 0;
+
+    const resolvedCartId = cart_id || cartData?.id;
+    if (!resolvedCartId) {
+      console.error("Cart ID not available for payment options");
+      return;
+    }
+
+    const paymentPayload = {
+      pincode: localStorage?.getItem("pincode") || "",
+      cartId: resolvedCartId,
+      checkoutMode: "self",
+      amount,
+      ...(shouldUseSplitPaymentForCheckout ? { displaySplit: true } : {}),
+      ...(shouldUseSplitPaymentForCheckout && resolvedSplitPaymentOrderId
+        ? { orderId: resolvedSplitPaymentOrderId }
+        : {}),
+    };
+    if (shouldSkipDuplicatePaymentModeRoutesRequest(paymentPayload)) {
+      return;
+    }
+
+    await fpi.executeGQL(PAYMENT_OPTIONS, paymentPayload);
+  };
+
   const updateStoreCredits = async (store_credit = false) => {
+    const shouldResetSelectedPaymentMode = selectedTab === "COD";
     setIsLoading(true);
     setIsCreditNoteApplied(store_credit);
-    setSelectedTab("");
+    if (!shouldResetSelectedPaymentMode) {
+      setSelectedTab("");
+    }
     fpi.custom.setValue("creditNoteApplied", store_credit);
     setPartialPaymentOption((prev) => ({
       ...prev,
@@ -1395,25 +2281,23 @@ const usePayment = (fpi) => {
         throw errors;
       }
 
-      await fetchCartDetails(fpi, { buyNow }).then(async ({ data, errors }) => {
-        const amount =
-          data?.cart?.breakup_values?.display?.find(
-            (item) => item.key === "total"
-          )?.value * 100 || 0;
+      if (shouldResetSelectedPaymentMode) {
+        const selectionResult = await selectPaymentMode({
+          id: cart_id,
+          address_id,
+          payment_mode: "",
+          aggregator_name: "",
+        });
+        await refreshPaymentOptionsFromCart(
+          selectionResult?.cartResponse?.data?.cart
+        );
+        skipNextCodResetRef.current = true;
+        setSelectedTab("");
+        return data;
+      }
 
-        // Use cart_id from URL or fallback to cart ID from response data
-        const resolvedCartId = cart_id || data?.cart?.id;
-        if (!resolvedCartId) {
-          console.error("Cart ID not available for payment options");
-          return;
-        }
-        const paymentPayload = {
-          pincode: localStorage?.getItem("pincode") || "",
-          cartId: resolvedCartId,
-          checkoutMode: "self",
-          amount,
-        };
-        await fpi.executeGQL(PAYMENT_OPTIONS, paymentPayload);
+      await fetchCartDetails(fpi, { buyNow }).then(async ({ data, errors }) => {
+        await refreshPaymentOptionsFromCart(data?.cart);
       });
 
       return data;
@@ -1426,15 +2310,24 @@ const usePayment = (fpi) => {
   };
 
   useEffect(() => {
-    if (paymentOption?.payment_option?.length > 0 && currentStep === 2) {
-      setCallOnce((prev) => {
-        if (prev === false) {
-          updatePartialPayment();
-          return true;
-        }
-      });
+    const hasCreditNotePaymentOption = paymentOption?.payment_option?.some(
+      ({ name }) => name === "CREDITNOTE"
+    );
+
+    if (
+      hasCreditNotePaymentOption &&
+      currentStep === 2 &&
+      !isSplitPayEnabled &&
+      !partialPaymentOption?.list?.length
+    ) {
+      updatePartialPayment();
     }
-  }, [paymentOption, bagData]);
+  }, [
+    paymentOption,
+    currentStep,
+    isSplitPayEnabled,
+    partialPaymentOption?.list?.length,
+  ]);
 
   return {
     selectedTab,
@@ -1450,8 +2343,10 @@ const usePayment = (fpi) => {
     showUpiRedirectionModal,
     loggedIn,
     proceedToPay,
+    createSplitOrder,
     getTotalValue,
     PaymentOptionsList,
+    shouldHideCodOption,
     setSelectedTab,
     getUPIIntentApps,
     cardDetails,
@@ -1466,6 +2361,7 @@ const usePayment = (fpi) => {
     validateCardDetails,
     partialPaymentOption,
     updateStoreCredits,
+    shouldSkipNextCodReset,
     storeCreditApplied,
     setShowUpiRedirectionModal,
     errorMessage,

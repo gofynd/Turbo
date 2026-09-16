@@ -161,7 +161,8 @@
         "transparent_header_info": "Applicare un'intestazione trasparente quando il banner dell'applicazione o la presentazione dell'immagine in alto"
       },
       "search_and_recommendation_extension": {
-        "enable": "Enable"
+        "enable": "Enable",
+        "enable_info": "Enable this only if the Search and Recommendation extension is installed on your sales channel. Enabling it without the extension installed will break the UI."
       },
       "footer": {
         "logo": "Logo",

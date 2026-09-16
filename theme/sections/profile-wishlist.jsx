@@ -5,6 +5,7 @@ import "@gofynd/theme-template/pages/wishlist/wishlist.css";
 import WishlistShimmer from "../components/shimmer/wishlist-shimmer";
 import Breadcrumb from "../components/breadcrumb/breadcrumb";
 import { useGlobalTranslation, useFPI } from "fdk-core/utils";
+import { getCustomFontSize, getHeadingTypographyStyles } from "../helper/utils";
 import styles from "../styles/canvas-profile.less";
 
 export function Component({ props, blocks, preset, globalConfig }) {
@@ -16,6 +17,15 @@ export function Component({ props, blocks, preset, globalConfig }) {
   const { title = "My Wishlist" } = Object.fromEntries(
     Object.entries(props || {}).map(([key, obj]) => [key, obj?.value])
   );
+  const isCustomTypography = props.typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(props.heading_font_size?.value || "16", "heading")
+    : undefined;
+  const typographyStyle = {
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+  };
   const { totalCount = 0, ...wishlistData } = wishlistProps;
   const count = Number(totalCount) || 0;
   let countLabel = "";
@@ -36,13 +46,18 @@ export function Component({ props, blocks, preset, globalConfig }) {
 
   if (loading) {
     return (
-      <div className={styles.canvasSection}>
+      <div
+        className={styles.canvasSection}
+        style={
+          Object.keys(typographyStyle).length ? typographyStyle : undefined
+        }
+      >
         <div className={styles.breadcrumbWrapper}>
           <Breadcrumb breadcrumb={breadcrumbItems} />
         </div>
         <div className={styles.wishlistTitleContainer}>
           <h1 className={styles.title}>
-            {title}
+            <span className={styles.titleText}>{title}</span>
             {countLabel && (
               <span className={styles.titleCount}>{`(${countLabel})`}</span>
             )}
@@ -54,13 +69,16 @@ export function Component({ props, blocks, preset, globalConfig }) {
   }
 
   return (
-    <div className={styles.canvasSection}>
+    <div
+      className={styles.canvasSection}
+      style={Object.keys(typographyStyle).length ? typographyStyle : undefined}
+    >
       <div className={styles.breadcrumbWrapper}>
         <Breadcrumb breadcrumb={breadcrumbItems} />
       </div>
       <div className={styles.wishlistTitleContainer}>
         <h1 className={styles.title}>
-          {title}
+          <span className={styles.titleText}>{title}</span>
           {countLabel && (
             <span className={styles.titleCount}>{`(${countLabel})`}</span>
           )}
@@ -79,6 +97,50 @@ export const settings = {
       id: "title",
       label: "Section Title",
       default: "My Wishlist",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "16",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
     },
   ],
 };

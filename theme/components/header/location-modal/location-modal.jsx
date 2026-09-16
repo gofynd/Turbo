@@ -59,9 +59,11 @@ function LocationModal({
   });
   const [isValidationError, setIsValidationError] = useState(false);
   const [isLocationError, setIsLocationError] = useState(false);
+  const [isAddressResolving, setIsAddressResolving] = useState(false);
   const [isAddressListEmpty, setIsAddressListEmpty] = useState(false);
   const mapRef = useRef(null);
   const placesServiceRef = useRef(null);
+  const geocodeRequestRef = useRef(0);
   const mapCoordinatesRef = useRef(
     (() => {
       const lat = selectedAddress?.geo_location?.latitude;
@@ -206,6 +208,46 @@ function LocationModal({
     []
   );
 
+  const resolveAddressAtCoordinates = useCallback(
+    ({ lat, lng, fallbackAddress = {} }) => {
+      const requestId = ++geocodeRequestRef.current;
+      setIsAddressResolving(true);
+
+      const geocoder = new window.google.maps.Geocoder();
+      geocoder.geocode({ location: { lat, lng } }, (results, status) => {
+        if (requestId !== geocodeRequestRef.current) return;
+
+        if (status === "OK" && results[0]) {
+          const reverseGeocodedAddress = getAddressFromComponents(
+            results[0].address_components
+          );
+          setCurrentAddress({
+            address: fallbackAddress.address || reverseGeocodedAddress.address,
+            area: fallbackAddress.area || reverseGeocodedAddress.area,
+            landmark:
+              fallbackAddress.landmark || reverseGeocodedAddress.landmark,
+            city: fallbackAddress.city || reverseGeocodedAddress.city,
+            state: fallbackAddress.state || reverseGeocodedAddress.state,
+            area_code:
+              fallbackAddress.area_code || reverseGeocodedAddress.area_code,
+            country: fallbackAddress.country || reverseGeocodedAddress.country,
+            country_iso_code:
+              fallbackAddress.country_iso_code ||
+              reverseGeocodedAddress.country_iso_code,
+            geo_location: {
+              latitude: lat,
+              longitude: lng,
+            },
+          });
+        } else {
+          console.error("Geocoder failed:", status);
+        }
+        setIsAddressResolving(false);
+      });
+    },
+    [setCurrentAddress]
+  );
+
   const handlePlaceSelect = (place) => {
     if (!place.place_id || !placesServiceRef.current) {
       return;
@@ -261,6 +303,13 @@ function LocationModal({
           },
         };
         setCurrentAddress(selectedPlace);
+        if (!selectedPlace.area_code) {
+          resolveAddressAtCoordinates({
+            lat: mapCoordinatesRef.current.lat,
+            lng: mapCoordinatesRef.current.lng,
+            fallbackAddress: selectedPlace,
+          });
+        }
         if (isHeaderMap) {
           setIsMapDisplayed(true);
         } else {
@@ -366,6 +415,13 @@ function LocationModal({
   const handleAddressConfirmation = async (
     addressToValidate = currentAddress
   ) => {
+    if (!addressToValidate?.area_code) {
+      showSnackbar(
+        "Please select a more precise location or move the pin to determine the pincode.",
+        "error"
+      );
+      return;
+    }
     const {
       address,
       address1,
@@ -432,29 +488,13 @@ function LocationModal({
             !currentAddressRef.current
           ) {
             mapCoordinatesRef.current = { lat, lng };
-            const geocoder = new window.google.maps.Geocoder();
-            geocoder.geocode({ location: { lat, lng } }, (results, status) => {
-              if (status === "OK" && results[0]) {
-                const address = getAddressFromComponents(
-                  results[0].address_components
-                );
-                setCurrentAddress({
-                  ...address,
-                  geo_location: {
-                    latitude: mapCoordinatesRef.current.lat,
-                    longitude: mapCoordinatesRef.current.lng,
-                  },
-                });
-              } else {
-                console.error("Geocoder failed:", status);
-              }
-            });
+            resolveAddressAtCoordinates({ lat, lng });
           }
           // isLocationAvailable.current = false;
         }
       },
     }),
-    []
+    [resolveAddressAtCoordinates]
   );
 
   const AutocompleteProps = useMemo(
@@ -681,7 +721,11 @@ function LocationModal({
             )}
             <FyButton
               onClick={() => handleAddressConfirmation()}
-              disabled={isMapCountryError}
+              disabled={
+                isMapCountryError ||
+                isAddressResolving ||
+                !currentAddress?.area_code
+              }
             >
               CONFIRM
             </FyButton>

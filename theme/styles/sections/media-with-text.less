@@ -46,16 +46,40 @@
     }
   }
   &__heading {
+    font-size: var(--section-heading-size, 28px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
+    line-height: calc(var(--section-heading-size, 28px) + 2px);
     @media @mobile {
       .h3(desktop);
+    }
+    @media @desktop {
+      font-size: var(--section-heading-size, 32px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 32px) + 2px);
+    }
+  }
+  &.customTypography {
+    .media_text__heading {
+      font-size: var(--section-heading-size, 28px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 28px) + 2px);
     }
   }
   &__description {
     .b2(desktop);
     color: @TextBody;
     margin-top: 1rem;
+    font-size: var(--section-description-size, 14px);
+    line-height: calc(var(--section-description-size, 14px) + 4px);
     @media @tablet-strict {
       margin-top: 0.75rem;
+    }
+    @media @desktop {
+      font-size: var(--section-description-size, 16px);
+      line-height: calc(var(--section-description-size, 16px) + 4px);
     }
   }
   &__cta {

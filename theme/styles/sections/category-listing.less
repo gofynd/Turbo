@@ -13,6 +13,24 @@
   text-align: center;
   padding-inline: @SectionInlinePaddingDesktop;
   margin-bottom: 32px;
+
+  h2 {
+    font-size: var(--section-heading-size, 28px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
+    line-height: calc(var(--section-heading-size, 28px) + 2px);
+
+    @media @desktop {
+      font-size: var(--section-heading-size, 32px);
+      line-height: calc(var(--section-heading-size, 32px) + 2px);
+    }
+  }
+
+  p {
+    font-size: var(--section-description-size, 14px);
+    line-height: calc(var(--section-description-size, 14px) + 4px);
+  }
+
   @media @tablet {
     gap: 8px;
     padding-inline: @SectionInlinePaddingTablet;

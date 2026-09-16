@@ -248,7 +248,7 @@ export function Component({ props = {}, globalConfig = {}, blocks }) {
     return (
       <EmptyState
         Icon={
-          <div>
+          <div className={styles.emptyCartIcon}>
             <EmptyCartIcon />
           </div>
         }

@@ -5,9 +5,12 @@ import { useGlobalTranslation } from "fdk-core/utils";
 import PlayIcon from "../assets/images/play.svg";
 import PauseIcon from "../assets/images/pause.svg";
 import { useVideoPlayer } from "../page-layouts/hero-video/useVideoPlayer";
-import { useViewport } from "../helper/hooks";
-import { useWindowWidth } from "../helper/hooks";
+import { useViewport, useWindowWidth } from "../helper/hooks";
 import { getMediaLayout } from "../helper/media-layout";
+import {
+  getCustomFontSize,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
 
 export function Component({ props, globalConfig }) {
   const isMobileView = useViewport(0, 500);
@@ -29,6 +32,8 @@ export function Component({ props, globalConfig }) {
     mobile_height,
     desktop_aspect_ratio,
     mobile_aspect_ratio,
+    typography_preset,
+    heading_font_size,
   } = props;
   const { t } = useGlobalTranslation("translation");
   const windowWidth = useWindowWidth();
@@ -67,18 +72,26 @@ export function Component({ props, globalConfig }) {
     getMobileVideoSource,
   } = useVideoPlayer({
     videoUrl: VideoUrlValue,
-    mobileVideoUrl: mobileVideoUrl,
-    videoFile: videoFile,
-    mobileVideoFile: mobileVideoFile,
-    autoplay: autoplay,
-    hidecontrols: hidecontrols,
-    showloop: showloop,
-    globalConfig: globalConfig,
+    mobileVideoUrl,
+    videoFile,
+    mobileVideoFile,
+    autoplay,
+    hidecontrols,
+    showloop,
+    globalConfig,
   });
+
+  const isCustomTypography = typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(heading_font_size?.value || "28", "heading")
+    : undefined;
 
   const dynamicStyles = {
     paddingTop: `${padding_top?.value ?? 0}px`,
     paddingBottom: `${padding_bottom?.value ?? 16}px`,
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
   };
 
   const hasHeightConfig =
@@ -354,6 +367,50 @@ export const settings = {
       id: "title",
       default: "",
       label: "t:resource.common.heading",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "28",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
     },
     {
       id: "coverUrl",

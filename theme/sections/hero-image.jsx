@@ -2,7 +2,11 @@ import React, { useState, useEffect } from "react";
 import { BlockRenderer, FDKLink } from "fdk-core/components";
 import FyImage from "@gofynd/theme-template/components/core/fy-image/fy-image";
 import "@gofynd/theme-template/components/core/fy-image/fy-image.css";
-import { getDirectionAdaptiveValue, getLocaleDirection } from "../helper/utils";
+import {
+  getDirectionAdaptiveValue,
+  getLocaleDirection,
+  getCustomFontSize,
+} from "../helper/utils";
 import styles from "../styles/sections/hero-image.less";
 import placeholderDesktop from "../assets/images/placeholder/hero-image-desktop.jpg";
 import placeholderMobile from "../assets/images/placeholder/hero-image-mobile.jpg";
@@ -11,6 +15,13 @@ import { DIRECTION_ADAPTIVE_CSS_PROPERTIES } from "../helper/constant";
 import { useWindowWidth } from "../helper/hooks";
 import { useFPI } from "fdk-core/utils";
 import { getMediaLayout } from "../helper/media-layout";
+
+const HEADING_FONT_WEIGHTS = ["400", "500", "600", "700", "800"];
+const HEADING_TEXT_TRANSFORMS = [
+  "uppercase",
+  "lowercase",
+  "capitalize",
+];
 
 export function Component({ props, globalConfig, blocks }) {
   const {
@@ -37,6 +48,11 @@ export function Component({ props, globalConfig, blocks }) {
     marquee_motion_direction,
     marquee_heading_gap,
     marquee_speed,
+    typography_preset,
+    heading_font_size,
+    heading_font_weight,
+    heading_text_transform,
+    description_font_size,
   } = props;
 
   const windowWidth = useWindowWidth();
@@ -288,6 +304,26 @@ export function Component({ props, globalConfig, blocks }) {
     paddingBottom: `${padding_bottom?.value ?? 16}px`,
   };
 
+  const isCustomTypography = typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(heading_font_size?.value, "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(description_font_size?.value, "description")
+    : undefined;
+  const headingFontWeightValue = `${heading_font_weight?.value || ""}`;
+  const headingFontWeight = HEADING_FONT_WEIGHTS.includes(
+    headingFontWeightValue
+  )
+    ? headingFontWeightValue
+    : undefined;
+  const headingTextTransformValue = `${heading_text_transform?.value || ""}`;
+  const headingTextTransform = HEADING_TEXT_TRANSFORMS.includes(
+    headingTextTransformValue
+  )
+    ? headingTextTransformValue
+    : undefined;
+
   const hasHeightConfig =
     height_mode?.value &&
     height_mode.value !== "auto" &&
@@ -392,6 +428,20 @@ export function Component({ props, globalConfig, blocks }) {
   const overlayPositionStyles = {
     ...getOverlayPositionStyles(),
     ...getMarqueeInlineStyles(),
+    ...(isCustomTypography &&
+      headingFontSize && {
+        "--hero-title-size": headingFontSize,
+      }),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--hero-description-size": descriptionFontSize,
+      }),
+    ...(headingFontWeight && {
+      "--hero-title-weight": headingFontWeight,
+    }),
+    ...(headingTextTransform && {
+      "--hero-title-text-transform": headingTextTransform,
+    }),
   };
 
   return (
@@ -413,6 +463,8 @@ export function Component({ props, globalConfig, blocks }) {
         <div
           className={`${styles.overlayItems} ${
             isMarqueeEnabled ? styles.overlayItemsMarquee : ""
+          } ${headingFontWeight ? styles.customHeadingWeight : ""} ${
+            headingTextTransform ? styles.customHeadingTextTransform : ""
           }`}
           style={overlayPositionStyles}
         >
@@ -616,6 +668,58 @@ export const settings = {
       default: "t:resource.default_values.hero_image_description",
       label: "t:resource.common.description",
       info: "t:resource.common.section_description_text",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "72",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "16",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
     },
     {
       id: "overlay_option",

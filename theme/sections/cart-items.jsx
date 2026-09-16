@@ -242,7 +242,7 @@ export function Component({ props, globalConfig = {}, blocks }) {
     return (
       <EmptyState
         Icon={
-          <div>
+          <div className={styles.emptyCartIcon}>
             <EmptyCartIcon />
           </div>
         }
@@ -675,6 +675,9 @@ export function Component({ props, globalConfig = {}, blocks }) {
                   );
 
                 case "extension-binding":
+                  return <BlockRenderer key={key} block={block} />;
+
+                case "customSection":
                   return <BlockRenderer key={key} block={block} />;
 
                 default:

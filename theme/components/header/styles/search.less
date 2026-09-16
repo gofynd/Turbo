@@ -229,8 +229,26 @@
         overflow-y: auto;
       }
     }
+    &--item-link {
+      display: block;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .productSuggestionsList {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+
+      .search__suggestions--item {
+        margin-bottom: 0 !important;
+      }
+    }
+
     &--item {
       cursor: pointer;
+      width: 100%;
+      min-width: 0;
 
       &:not(:last-child):not(.searchHistoryButton) {
         margin-bottom: 12px;
@@ -245,25 +263,27 @@
 
       .productThumb {
         flex: 0 0 56px;
-        border-radius: 4px;
+        border-radius: @ItemImageRadius;
+        overflow: hidden;
         margin-inline-end: 12px;
       }
 
       .productTitle {
+        flex: 1;
+        min-width: 0;
         color: @TextHeading;
         font-size: 16px;
         font-weight: 400;
         line-height: 20px;
         letter-spacing: -0.32px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
 
         @media @tablet {
           font-size: 14px;
           line-height: 18px;
           letter-spacing: -0.28px;
-        }
-
-        @media @desktop {
-          .text-line-clamp();
         }
       }
     }
@@ -486,6 +506,7 @@
 .search__suggestions--title {
   font-weight: 600;
   text-transform: capitalize;
+  color: @TextHeading !important;
   padding-bottom: 8px;
 }
 
@@ -537,6 +558,16 @@
 
 .querySuggestionsSection {
   margin-bottom: 16px;
+}
+
+.search__suggestions--item-link {
+  color: @TextHeading;
+  text-decoration: none;
+
+  &:hover,
+  &:focus {
+    color: @TextHeading;
+  }
 }
 
 @keyframes voicePulse {

@@ -167,6 +167,7 @@
             "product_img_width": "300",
             "product_img_height": "1000",
             "image_border_radius": 12,
+            "item-image-border-radius": 12,
             "img_container_bg": "#FFFFFF",
             "payments_logo": "",
             "button_options": "addtocart_buynow",
@@ -266,7 +267,12 @@
           "settings": {
             "props": {
               "show_recent_blog": true,
-              "show_top_blog": true
+              "show_top_blog": true,
+              "typography_preset": "default",
+              "heading_font_size": "",
+              "heading_font_weight": "default",
+              "heading_text_transform": "default",
+              "description_font_size": ""
             }
           }
         },
@@ -296,6 +302,8 @@
               "grid_tablet": "3",
               "grid_mob": "2",
               "description": "",
+              "typography_preset": "default",
+              "description_font_size": "",
               "banner_link": "",
               "show_add_to_cart": true
             }
@@ -422,6 +430,11 @@
               "show_top_blog": true,
               "show_filters": true,
               "loading_options": "pagination",
+              "typography_preset": "default",
+              "heading_font_size": "",
+              "heading_font_weight": "default",
+              "heading_text_transform": "default",
+              "description_font_size": "",
               "title": "The Unparalleled Shopping Experience",
               "description": "Everything you need for that ultimate stylish wardrobe, Fynd has got it!",
               "button_text": "Shop Now"
@@ -438,6 +451,12 @@
           "page": "contact-us",
           "settings": {
             "props": {
+              "title": "Contact Us",
+              "typography_preset": "default",
+              "heading_font_size": "",
+              "heading_font_weight": "default",
+              "heading_text_transform": "default",
+              "description_font_size": "",
               "align_image": "right",
               "align_description": "below_header",
               "show_address": true,
@@ -454,7 +473,15 @@
           "settings": {
             "props": {
               "show_header": true,
-              "show_footer": true
+              "show_footer": true,
+              "title": "Track Your Shipment",
+              "input_placeholder": "Enter your Order Number",
+              "track_button_text": "Check Status",
+              "order_help_text": "Need help finding your order number?",
+              "typography_preset": "default",
+              "heading_font_size": "",
+              "heading_font_weight": "default",
+              "heading_text_transform": "default"
             }
           }
         },
@@ -532,6 +559,14 @@
               "heading": {
                 "type": "text",
                 "value": "Where your ideas begin to bloom"
+              },
+              "heading_font_weight": {
+                "type": "select",
+                "value": "default"
+              },
+              "heading_text_transform": {
+                "type": "select",
+                "value": "default"
               },
               "description": {
                 "type": "text",
@@ -1211,7 +1246,40 @@
               }
             },
             "preset": {},
-            "props": {}
+            "props": {
+              "title": {
+                "value": "Track Your Shipment",
+                "type": "text"
+              },
+              "input_placeholder": {
+                "value": "Enter your Order Number",
+                "type": "text"
+              },
+              "track_button_text": {
+                "value": "Check Status",
+                "type": "text"
+              },
+              "order_help_text": {
+                "value": "Need help finding your order number?",
+                "type": "text"
+              },
+              "typography_preset": {
+                "value": "default",
+                "type": "select"
+              },
+              "heading_font_size": {
+                "value": "",
+                "type": "text"
+              },
+              "heading_font_weight": {
+                "value": "default",
+                "type": "select"
+              },
+              "heading_text_transform": {
+                "value": "default",
+                "type": "select"
+              }
+            }
           }
         ],
         "value": "order-tracking"
@@ -1275,6 +1343,26 @@
               "show_recent_blog": {
                 "type": "checkbox",
                 "value": true
+              },
+              "typography_preset": {
+                "type": "select",
+                "value": "default"
+              },
+              "heading_font_size": {
+                "type": "text",
+                "value": ""
+              },
+              "heading_font_weight": {
+                "type": "select",
+                "value": "default"
+              },
+              "heading_text_transform": {
+                "type": "select",
+                "value": "default"
+              },
+              "description_font_size": {
+                "type": "text",
+                "value": ""
               }
             }
           }
@@ -1285,7 +1373,7 @@
         "sections": [
           {
             "label": "Page Not Found",
-            "name": "page-not-found",
+            "name": "not-found-page",
             "predicate": {
               "route": {
                 "exact_url": "",
@@ -1302,7 +1390,9 @@
                 "authenticated": true
               }
             },
-            "preset": {},
+            "preset": {
+              "blocks": []
+            },
             "props": {
               "heading": {
                 "type": "text",
@@ -2249,6 +2339,30 @@
                 "value": 20,
                 "type": "range"
               },
+              "title": {
+                "value": "Contact Us",
+                "type": "text"
+              },
+              "typography_preset": {
+                "value": "default",
+                "type": "select"
+              },
+              "heading_font_size": {
+                "value": "",
+                "type": "text"
+              },
+              "heading_font_weight": {
+                "value": "default",
+                "type": "select"
+              },
+              "heading_text_transform": {
+                "value": "default",
+                "type": "select"
+              },
+              "description_font_size": {
+                "value": "",
+                "type": "text"
+              },
               "show_address": {
                 "value": true,
                 "type": "checkbox"
@@ -2344,6 +2458,14 @@
               },
               "description": {
                 "type": "textarea",
+                "value": ""
+              },
+              "typography_preset": {
+                "type": "select",
+                "value": "default"
+              },
+              "description_font_size": {
+                "type": "text",
                 "value": ""
               },
               "show_add_to_cart": {
@@ -2661,6 +2783,26 @@
               "loading_options": {
                 "value": "pagination",
                 "type": "select"
+              },
+              "typography_preset": {
+                "value": "default",
+                "type": "select"
+              },
+              "heading_font_size": {
+                "value": "",
+                "type": "text"
+              },
+              "heading_font_weight": {
+                "value": "default",
+                "type": "select"
+              },
+              "heading_text_transform": {
+                "value": "default",
+                "type": "select"
+              },
+              "description_font_size": {
+                "value": "",
+                "type": "text"
               },
               "title": {
                 "value": "The Unparalleled Shopping Experience",

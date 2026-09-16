@@ -29,12 +29,19 @@ const StickyAddToCart = ({
   isMto,
   mandatoryPincode,
   is_serviceable,
+  onPincodeValidationError,
 }) => {
   const { t } = useGlobalTranslation("translation");
   const [showSizeModal, setShowSizeModal] = useState(false);
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   const [modalType, setModalType] = useState("");
   const [isLoadingCart, setIsLoadingCart] = useState(false);
+  const canValidateInlineMandatoryPincode =
+    mandatoryPincode &&
+    deliveryInfoProps?.isServiceabilityPincodeOnly &&
+    !deliveryInfoProps?.isCrossBorderOrder;
+  const isCheckoutDisabledByServiceability =
+    is_serviceable === false && !canValidateInlineMandatoryPincode;
 
   const {
     singleItemDetails,
@@ -57,6 +64,14 @@ const StickyAddToCart = ({
       cartHandler(e, modalType === "buy-now");
     } else {
       e.preventDefault();
+      if (
+        selectedSize &&
+        mandatoryPincode &&
+        !isPincodeValid &&
+        deliveryInfoProps?.isServiceabilityPincodeOnly
+      ) {
+        onPincodeValidationError?.();
+      }
       setShowSizeModal(true);
       setModalType(modalType);
     }
@@ -85,7 +100,7 @@ const StickyAddToCart = ({
             type="button"
             className={`btnSecondary ${styles.button}`}
             onClick={(e) => openSizeModal(e, "add-to-cart")}
-            disabled={isLoadingCart || is_serviceable === false}
+            disabled={isLoadingCart || isCheckoutDisabledByServiceability}
           >
             <CartIcon className={styles.cartIcon} />
             {t("resource.common.add_to_cart")}
@@ -104,7 +119,7 @@ const StickyAddToCart = ({
               type="button"
               className={`${styles.button} btnPrimary`}
               onClick={(e) => openSizeModal(e, "buy-now")}
-              disabled={isLoadingCart || is_serviceable === false}
+              disabled={isLoadingCart || isCheckoutDisabledByServiceability}
             >
               <BuyNowIcon className={styles.cartIcon} />
               {t("resource.common.buy_now")}
@@ -251,7 +266,11 @@ const StickyAddToCart = ({
                   type="button"
                   className={`btnSecondary ${styles.button}`}
                   onClick={(e) => cartHandler(e, false)}
-                  disabled={isLoadingCart || !productMeta.sellable || is_serviceable === false}
+                  disabled={
+                    isLoadingCart ||
+                    !productMeta.sellable ||
+                    isCheckoutDisabledByServiceability
+                  }
                 >
                   <CartIcon className={styles.cartIcon} />
                   {t("resource.common.add_to_cart")}
@@ -265,7 +284,11 @@ const StickyAddToCart = ({
               type="button"
               className={`btnPrimary ${styles.button}`}
               onClick={(e) => cartHandler(e, true)}
-              disabled={isLoadingCart || !productMeta.sellable || is_serviceable === false}
+              disabled={
+                isLoadingCart ||
+                !productMeta.sellable ||
+                isCheckoutDisabledByServiceability
+              }
             >
               <BuyNowIcon className={styles.cartIcon} />
               {t("resource.common.buy_now")}

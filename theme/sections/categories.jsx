@@ -4,7 +4,11 @@ import { FDKLink } from "fdk-core/components";
 import styles from "../styles/categories.less";
 import CardList from "../components/card-list/card-list";
 import useCategories from "../page-layouts/categories/useCategories";
-import { detectMobileWidth } from "../helper/utils";
+import {
+  detectMobileWidth,
+  getCustomFontSize,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
 import ScrollToTop from "../components/scroll-to-top/scroll-to-top";
 import EmptyState from "../components/empty-state/empty-state";
 import { CategoriesPageShimmer } from "../components/core/skeletons";
@@ -29,6 +33,17 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
   } = Object.fromEntries(
     Object.entries(props).map(([key, obj]) => [key, obj.value])
   );
+
+  const isCustomTypography = props.typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(props.heading_font_size?.value || "32", "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(
+        props.description_font_size?.value || "12",
+        "description"
+      )
+    : undefined;
 
   const sortCategoriesByPriority = (categoriesList) => {
     if (!categoriesList) return [];
@@ -70,9 +85,20 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
     return null;
   }
 
+  const containerStyle = {
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--section-description-size": descriptionFontSize,
+      }),
+  };
+
   return (
     <div
       className={`${styles.categories} basePageContainer margin0auto fontBody`}
+      style={Object.keys(containerStyle).length ? containerStyle : undefined}
     >
       <div className={`${styles.categories__breadcrumbs} captionNormal`}>
         <span>
@@ -134,6 +160,58 @@ export const settings = {
       default: "",
       info: "t:resource.sections.categories.description_info",
       label: "t:resource.common.description",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "32",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "12",
+      info: "Only applied when preset is Custom.",
     },
     {
       type: "checkbox",

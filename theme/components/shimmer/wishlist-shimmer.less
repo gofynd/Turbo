@@ -60,13 +60,13 @@
     display: flex;
     flex-direction: column;
     background: @White;
-    border-radius: 8px;
+    border-radius: var(--itemImageRadius, 8px);
     overflow: hidden;
 
     .imageShimmer {
       aspect-ratio: 3/4;
       width: 100%;
-      border-radius: 8px 8px 0 0;
+      border-radius: var(--itemImageRadius, 8px);
       overflow: hidden;
     }
 

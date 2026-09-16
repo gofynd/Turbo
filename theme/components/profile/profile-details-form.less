@@ -27,16 +27,20 @@
 
 .formTitle {
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: var(--section-heading-size, 16px);
   font-weight: 600;
+  font-weight: var(--section-heading-weight, 600);
+  text-transform: var(--section-heading-text-transform);
   line-height: 1.4;
   color: @TextHeading;
   margin: 0;
   flex: 1;
 
   @media @mobile {
-    font-size: 16px;
+    font-size: var(--section-heading-size, 16px);
     font-weight: 700;
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
   }
 }
 
@@ -264,6 +268,10 @@
   > div:first-child > div:first-of-type {
     border: 1px solid @DividerStokes !important;
     border-radius: 4px;
+  }
+
+  > div:first-child svg path {
+    fill: @TextBody;
   }
 
   input:focus {

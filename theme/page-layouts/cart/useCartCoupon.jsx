@@ -20,6 +20,9 @@ const useCartCoupon = ({
   currentStepIdx = null,
   setIsLoading = () => {},
   setCheckoutAmount = () => {},
+  couponValidationPayload = null,
+  shouldValidateSplitCouponFirst = false,
+  splitCouponValidationPayload = null,
 }) => {
   const { t } = useGlobalTranslation("translation");
   const coupons = useGlobalStore(fpi.getters.COUPONS);
@@ -30,6 +33,8 @@ const useCartCoupon = ({
     isCouponValid = true,
     creditNoteApplied,
   } = useGlobalStore(fpi.getters.CUSTOM_VALUE);
+  const activeValidateCouponPayload =
+    couponValidationPayload || validateCouponPayload;
   const { showSnackbar } = useSnackbar();
 
   const [isCouponListModalOpen, setIsCouponListModalOpen] = useState(false);
@@ -92,6 +97,23 @@ const useCartCoupon = ({
       title: res?.data?.validateCoupon?.coupon_validity?.title,
       message: res?.data?.validateCoupon?.coupon_validity?.display_message_en,
     });
+    return res?.data?.validateCoupon?.coupon_validity;
+  };
+
+  const validateActiveCouponPayload = async () => {
+    if (shouldValidateSplitCouponFirst && splitCouponValidationPayload) {
+      const splitCouponValidity = await validateCoupon(
+        splitCouponValidationPayload
+      );
+
+      if (splitCouponValidity?.valid !== true) {
+        return;
+      }
+    }
+
+    if (activeValidateCouponPayload) {
+      await validateCoupon(activeValidateCouponPayload);
+    }
   };
 
   const couponPaymentOptions = (data) => {
@@ -115,6 +137,7 @@ const useCartCoupon = ({
         return finalAmount;
       }
     });
+    return finalAmount;
   };
 
   const onApplyCouponClick = (couponCode, options = {}) => {
@@ -155,8 +178,10 @@ const useCartCoupon = ({
           couponError.isUserFacing = true;
           throw couponError;
         }
-        if (validateCouponPayload) {
-          validateCoupon(validateCouponPayload);
+        if (shouldValidateSplitCouponFirst || activeValidateCouponPayload) {
+          validateActiveCouponPayload().catch((err) => {
+            console.error("Error validating coupon:", err);
+          });
         }
         fpi.custom.setValue("isCouponApplied", couponBreakup.is_applied);
         setIsLoading(true);
@@ -195,7 +220,7 @@ const useCartCoupon = ({
       removeCouponId: couponId?.toString(),
       buyNow,
     };
-    fpi
+    return fpi
       .executeGQL(REMOVE_COUPON, payload)
       .then((res) => {
         const isApplied = res?.data?.removeCoupon?.coupon?.is_applied;
@@ -208,13 +233,18 @@ const useCartCoupon = ({
         return fetchCartDetails(fpi, { buyNow });
       })
       .then((data) => {
-        couponPaymentOptions(data);
+        const finalAmount = couponPaymentOptions(data);
         showSnackbar(t("resource.cart.coupon_removed_successfully"), "success");
+        return {
+          amount: finalAmount,
+          paymentOptionsAmount: finalAmount,
+        };
       })
       .catch((err) => {
         setIsLoading(false);
         console.error("Error removing coupon or fetching cart:", err);
         setError({ message: t("resource.common.error_message") });
+        return false;
       });
   };
   return {

@@ -19,22 +19,30 @@
     .section-title {
       color: @TextHeading;
       margin-bottom: 8px;
+      font-size: var(--section-heading-size, 28px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 28px) + 2px);
       @media @mobile-up {
         margin-bottom: 8px;
       }
       @media @desktop {
         margin-bottom: 16px;
+        font-size: var(--section-heading-size, 32px);
+        font-weight: var(--section-heading-weight, 700);
+        text-transform: var(--section-heading-text-transform);
+        line-height: calc(var(--section-heading-size, 32px) + 2px);
       }
     }
     .section-description {
       color: @TextBody;
       margin: 0 auto 32px;
-      font-size: 14px;
+      font-size: var(--section-description-size, 14px);
+      line-height: calc(var(--section-description-size, 14px) + 4px);
       @media @desktop {
         max-width: 590px;
       }
       @media @tablet {
-        font-size: 12px;
         margin: 0 auto 24px;
       }
     }

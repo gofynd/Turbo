@@ -114,6 +114,7 @@ function PaymentLink({ fpi }) {
             setShowPayment={setShowPayment}
             showPaymentOptions={true}
             loader={<Loader customClassName={styles.customizedLoader} />}
+            splitPaymentConfig={{ enabled: false }}
           />
         </div>
       ) : (

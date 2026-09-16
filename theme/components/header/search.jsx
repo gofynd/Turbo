@@ -188,8 +188,7 @@ function Search({
 
   useEffect(() => {
     if (isRunningOnClient()) {
-      const SR =
-        window.SpeechRecognition || window.webkitSpeechRecognition;
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       setIsVoiceSupported(!!SR);
     }
   }, []);
@@ -241,7 +240,9 @@ function Search({
         setSearchData([]);
         setTotalCount(0);
         setCollectionsData(forceNoProductsFallback ? [] : collections);
-        setQuerySuggestions(forceNoProductsFallback ? [] : nextQuerySuggestions);
+        setQuerySuggestions(
+          forceNoProductsFallback ? [] : nextQuerySuggestions
+        );
       }
 
       setShowSearchSuggestions(value?.length > 2);
@@ -279,8 +280,9 @@ function Search({
           });
       }
 
-      return fpi.executeGQL(AUTOCOMPLETE, { query: normalizedValue }).then(
-        (res) => {
+      return fpi
+        .executeGQL(AUTOCOMPLETE, { query: normalizedValue })
+        .then((res) => {
           const { items } = res?.data?.searchProduct || {};
 
           const products =
@@ -302,8 +304,7 @@ function Search({
               action: item.action,
             })),
           };
-        }
-      );
+        });
     },
     [fpi, isAlgoliaEnabled]
   );
@@ -341,8 +342,7 @@ function Search({
       return;
     }
 
-    const SR =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return;
 
     // On mobile, dismiss the on-screen keyboard for better UX during voice search.
@@ -404,7 +404,7 @@ function Search({
 
   const collapseSearch = () => {
     setShowSearch(false);
-    // setIsSearchFocused(false);
+    setIsSearchFocused(false);
     setShowSearchSuggestions(false);
     setSearchData([]);
     setCollectionsData([]);
@@ -440,6 +440,11 @@ function Search({
 
   const handleOutsideClick = () => {
     if (showSearch) {
+      if (alwaysOnSearch) {
+        setIsSearchFocused(false);
+        setShowSearchSuggestions(false);
+        return;
+      }
       closeSearch();
     }
   };
@@ -511,6 +516,7 @@ function Search({
   const currentInputValue = inputRef.current?.value || "";
   const shouldShowSearchHistory =
     showSearch &&
+    isSearchFocused &&
     isSearchHistoryEnabled &&
     !currentInputValue &&
     recentSearches.length > 0;
@@ -530,19 +536,7 @@ function Search({
 
   const getDisplayData = (product) => {
     // Handle both name (from products API) and display (from autocomplete API)
-    const productName = product.display || product.name || "";
-    let displayName;
-
-    if (screen === "mobile" && productName.length > 40) {
-      displayName = `${productName.substring(0, 40)}...`;
-    } else if (productName.length > 95) {
-      displayName = `${productName.substring(0, 95)}...`;
-    } else {
-      displayName = productName;
-    }
-
-    // Use displayName in your JSX
-    return <div>{displayName}</div>;
+    return product.display || product.name || "";
   };
 
   const getImage = (product) => {
@@ -608,7 +602,10 @@ function Search({
                   e.target?.value &&
                   runSearch(e.target?.value)
                 }
-                onFocus={() => setIsSearchFocused(true)}
+                onFocus={() => {
+                  setIsSearchFocused(true);
+                  if (alwaysOnSearch && !showSearch) setShowSearch(true);
+                }}
                 // onBlur={checkInput}
                 aria-labelledby="search-input-label"
                 aria-label="search-input-label"
@@ -815,7 +812,7 @@ function Search({
                         >
                           Products
                         </div>
-                        <ul>
+                        <ul className={styles.productSuggestionsList}>
                           {getProductSearchSuggestions(searchData)?.map(
                             (product, index) => {
                               const productUrl = `/product/${product.action?.page?.params?.slug}`;
@@ -846,6 +843,7 @@ function Search({
                                     </div>
                                     <div
                                       className={`${styles.productTitle} b1 ${styles.fontBody}`}
+                                      title={getDisplayData(product)}
                                     >
                                       {getDisplayData(product)}
                                     </div>

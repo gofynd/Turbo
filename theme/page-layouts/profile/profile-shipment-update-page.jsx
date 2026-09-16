@@ -116,9 +116,9 @@ function ProfileShipmentUpdatePage({ fpi }) {
     refundBreakupSummary,
     refundBeneficiaries,
     FetchGetRefundBeneficiaries,
+    fetchRefundModes,
     isRefundConfigEnable,
     upiSuggestionList,
-    fetchRefundModes,
   } = useRefundManagement(fpi);
   const {
     register,
@@ -197,13 +197,6 @@ function ProfileShipmentUpdatePage({ fpi }) {
   }, [shipmentDetails?.order_id]);
   const upiErrorRef = useRef(null);
   const bankErrorRef = useRef(null);
-
-  useEffect(() => {
-    setAccordianlv1({
-      0: reasonsList?.reasons || [],
-    });
-    return () => {};
-  }, [reasonsList]);
 
   const { bags, bundleGroups, bundleGroupArticles } = useMemo(() => {
     return getGroupedShipmentBags(shipmentDetails?.bags, {
@@ -299,7 +292,7 @@ function ProfileShipmentUpdatePage({ fpi }) {
 
   const updatedQuantity = (qty) => {
     setUpdatedQty(qty);
-    fetchRefundModes(qty);
+    fetchRefundModes(qty, getStatusForUpdate());
   };
 
   const onDontUpdate = () => {
@@ -366,6 +359,16 @@ function ProfileShipmentUpdatePage({ fpi }) {
       [+idx]: reason,
     });
 
+    if (!reason?.reasons?.length) {
+      let nextState = "return_initiated";
+      if (shipmentDetails?.can_cancel) {
+        nextState = "cancelled_customer";
+      } else if (reason?.qc_type?.includes?.("pre_qc")) {
+        nextState = "return_pre_qc";
+      }
+      fetchRefundModes(updatedQty, nextState);
+    }
+
     const obj = { ...showReasonsAccordion };
 
     // On Selecting reason close All past Accordian and open next Reason accordian
@@ -378,6 +381,34 @@ function ProfileShipmentUpdatePage({ fpi }) {
 
     toggelAccordian(+idx + 1, "open");
   };
+
+  useEffect(() => {
+    const reasons = reasonsList?.reasons || [];
+    const firstReason = reasons[0];
+    const shouldSelectFirstReason =
+      params?.type === "cancel" && Boolean(firstReason);
+    const nextAccordian = {
+      0: reasons,
+    };
+
+    if (shouldSelectFirstReason && firstReason?.reasons?.length > 0) {
+      nextAccordian[1] = firstReason.reasons;
+    }
+
+    setAccordianlv1(nextAccordian);
+    setSelectedReason(shouldSelectFirstReason ? { 0: firstReason } : {});
+    setShowReasonsAccordion(
+      shouldSelectFirstReason && firstReason?.reasons?.length > 0
+        ? { 0: true, 1: true }
+        : { 0: true }
+    );
+
+    if (shouldSelectFirstReason && !firstReason?.reasons?.length) {
+      fetchRefundModes(updatedQty, "cancelled_customer");
+    }
+
+    return () => {};
+  }, [reasonsList]);
 
   const onOtherReason = (event, i) => {
     setSelectedReason((prev) => ({
@@ -1711,7 +1742,6 @@ function ProfileShipmentUpdatePage({ fpi }) {
         item.payment_mode?.toUpperCase() === "COD" ||
         item.payment_mode?.toUpperCase() === "NON_PREPAID"
     );
-
   const handleCommentChange = (event) => {
     const comment = event.target.value.slice(0, 100);
     setExtraComment(comment);

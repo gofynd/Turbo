@@ -28,6 +28,8 @@ import {
   isRunningOnClient,
   getProductImgAspectRatio,
   getEffectiveCarouselControls,
+  getCustomFontSize,
+  getHeadingTypographyStyles,
 } from "../helper/utils";
 import useAddToCartModal from "../page-layouts/plp/useAddToCartModal";
 import { FDKLink, BlockRenderer } from "fdk-core/components";
@@ -40,20 +42,17 @@ import {
   CarouselNext,
   CarouselDots,
 } from "../components/carousel";
+
 const Modal = lazy(
   () => import("@gofynd/theme-template/components/core/modal/modal")
 );
 const SizeGuide = lazy(
   () =>
-    import(
-      "@gofynd/theme-template/page-layouts/plp/Components/size-guide/size-guide"
-    )
+    import("@gofynd/theme-template/page-layouts/plp/Components/size-guide/size-guide")
 );
 const AddToCart = lazy(
   () =>
-    import(
-      "@gofynd/theme-template/page-layouts/plp/Components/add-to-cart/add-to-cart"
-    )
+    import("@gofynd/theme-template/page-layouts/plp/Components/add-to-cart/add-to-cart")
 );
 
 export function Component({ props = {}, blocks = [], globalConfig = {} }) {
@@ -79,6 +78,9 @@ export function Component({ props = {}, blocks = [], globalConfig = {} }) {
     img_resize_mobile,
     padding_top,
     padding_bottom,
+    typography_preset,
+    heading_font_size,
+    description_font_size,
   } = props;
   const showAddToCart =
     !isInternational && show_add_to_cart?.value && !globalConfig?.disable_cart;
@@ -222,9 +224,24 @@ export function Component({ props = {}, blocks = [], globalConfig = {} }) {
     }
   }, [activeLink, navigationsAndCollections, pincode]);
 
+  const isCustomTypography = typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(heading_font_size?.value || "28", "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(description_font_size?.value || "16", "description")
+    : undefined;
+
   const dynamicStyles = {
     paddingTop: `${padding_top?.value ?? 16}px`,
     paddingBottom: `${padding_bottom?.value ?? 16}px`,
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--section-description-size": descriptionFontSize,
+      }),
+    ...getHeadingTypographyStyles(props),
   };
 
   const colCount = Number(per_row?.value ?? 4);
@@ -279,7 +296,16 @@ export function Component({ props = {}, blocks = [], globalConfig = {} }) {
             } ${viewAll?.value ? styles.isViewAllCta : ""}`}
           >
             <div>
-              <h2 className="fx-title fontHeader">{heading.value}</h2>
+              <h2
+                className="fx-title fontHeader"
+                style={
+                  isCustomTypography && headingFontSize
+                    ? { fontSize: headingFontSize, lineHeight: 1.2 }
+                    : undefined
+                }
+              >
+                {heading.value}
+              </h2>
               {description?.value?.length > 0 && (
                 <p
                   className={`fx-description ${styles.description} b2`}
@@ -375,7 +401,9 @@ export function Component({ props = {}, blocks = [], globalConfig = {} }) {
                                 imgSrcSet={imgSrcSet}
                                 isSlider
                                 isServiceable={is_serviceable}
-                                imageEffects={globalConfig?.image_effects || "none"}
+                                imageEffects={
+                                  globalConfig?.image_effects || "none"
+                                }
                               />
                             </div>
                           </div>
@@ -389,9 +417,7 @@ export function Component({ props = {}, blocks = [], globalConfig = {} }) {
                       </>
                     )}
                     {showDots && (
-                      <CarouselDots
-                        productsPerRow={columnCount.mobile}
-                      />
+                      <CarouselDots productsPerRow={columnCount.mobile} />
                     )}
                   </Carousel>
                 </div>
@@ -402,7 +428,7 @@ export function Component({ props = {}, blocks = [], globalConfig = {} }) {
             {viewAll?.value && (
               <div className={`${styles.viewAllCta} ${styles.alignViewAll}`}>
                 <FDKLink
-                  className={"fx-button"}
+                  className="fx-button"
                   to={navigationsAndCollections?.[activeLink]?.link ?? ""}
                 >
                   <span>{t("resource.facets.view_all")}</span>
@@ -516,6 +542,58 @@ export const settings = {
       default: "",
       label: "t:resource.common.description",
       info: "t:resource.sections.multi_collection_product_list.description_info",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "28",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "16",
+      info: "Only applied when preset is Custom.",
     },
     {
       type: "range",

@@ -22,12 +22,28 @@
 .sectionTitle {
   margin-bottom: 16px;
   line-height: normal;
+  font-size: var(--section-heading-size, 28px);
+  font-weight: var(--section-heading-weight, 700);
+  text-transform: var(--section-heading-text-transform);
+  line-height: calc(var(--section-heading-size, 28px) + 2px);
   @media @tablet {
     margin-bottom: 8px;
+  }
+  @media @desktop {
+    font-size: var(--section-heading-size, 32px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
+    line-height: calc(var(--section-heading-size, 32px) + 2px);
   }
 }
 .sectionDescription {
   margin-bottom: 16px;
+  font-size: var(--section-description-size, 12px);
+  line-height: calc(var(--section-description-size, 12px) + 4px);
+  @media @desktop {
+    font-size: var(--section-description-size, 14px);
+    line-height: calc(var(--section-description-size, 14px) + 4px);
+  }
 }
 
 .stackLayout,

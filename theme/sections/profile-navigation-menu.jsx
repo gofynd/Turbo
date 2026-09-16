@@ -1,7 +1,7 @@
 import React, { Fragment, useState, useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { ALL_PROFILE_MENU } from "../helper/constant";
-import { FDKLink } from "fdk-core/components";
+import { FDKLink, BlockRenderer } from "fdk-core/components";
 import {
   useGlobalTranslation,
   useGlobalStore,
@@ -426,6 +426,9 @@ export function Component({ props, blocks = [], preset, globalConfig }) {
                 </div>
               );
             }
+            case "customSection":
+              return <BlockRenderer key={key} block={block} />;
+
             default:
               return null;
           }

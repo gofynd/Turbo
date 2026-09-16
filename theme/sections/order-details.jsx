@@ -98,6 +98,15 @@ export function Component({ blocks, globalConfig, fpi }) {
   const includesIgnoreCase = (str = "", keyword = "") =>
     str?.toLowerCase()?.includes(keyword?.toLowerCase());
 
+  const isStandardRefundMode = (refundMode) =>
+    [
+      "refund_to_source",
+      "transfer_to_bank",
+      "store_credit",
+      "creditnote",
+      "upi",
+    ].includes(refundMode);
+
   useEffect(() => {
     if (
       shipmentDetails?.shipment_id &&
@@ -125,8 +134,16 @@ export function Component({ blocks, globalConfig, fpi }) {
   };
 
   const toggelInit = (item) => {
+    const isOpeningCancellation = initial && item?.link?.includes("/cancel");
+
     setInitial(!initial);
     setGoToLink(item.link);
+
+    if (isOpeningCancellation) {
+      setSelectId(shipmentBags?.[0]?.id ?? "");
+    } else if (!initial) {
+      setSelectId("");
+    }
   };
 
   const goToReasons = () => {
@@ -894,6 +911,17 @@ export function Component({ blocks, globalConfig, fpi }) {
                                                     <RefundToSourceIcon />
                                                   </div>
                                                 )}
+                                                {!isStandardRefundMode(
+                                                  item?.refund_mode
+                                                ) && (
+                                                  <div
+                                                    className={
+                                                      styles.iconContainer
+                                                    }
+                                                  >
+                                                    <RefundToSourceIcon />
+                                                  </div>
+                                                )}
 
                                                 <div
                                                   className={
@@ -1018,6 +1046,45 @@ export function Component({ blocks, globalConfig, fpi }) {
                                                     </span>
                                                   )}
 
+                                                  {!isStandardRefundMode(
+                                                    item?.refund_mode
+                                                  ) && (
+                                                    <span>
+                                                      <span
+                                                        className={
+                                                          styles.headingText
+                                                        }
+                                                      >
+                                                        {currencySymbol}
+                                                        {item?.refund_amount}
+                                                      </span>
+                                                      &nbsp;
+                                                      {isRefundCompleted(
+                                                        item?.refund_status
+                                                      )
+                                                        ? t(
+                                                            "resource.refund_order.refund_adjustment_processed_via",
+                                                            {
+                                                              display_name:
+                                                                item?.display_name ||
+                                                                t(
+                                                                  "resource.refund_order.selected_payment_mode"
+                                                                ),
+                                                            }
+                                                          )
+                                                        : t(
+                                                            "resource.refund_order.refund_adjustment_will_be_processed_via",
+                                                            {
+                                                              display_name:
+                                                                item?.display_name ||
+                                                                t(
+                                                                  "resource.refund_order.selected_payment_mode"
+                                                                ),
+                                                            }
+                                                          )}
+                                                    </span>
+                                                  )}
+
                                                   {item?.refund_status
                                                     ?.status ===
                                                     "refund_completed" &&
@@ -1026,7 +1093,9 @@ export function Component({ blocks, globalConfig, fpi }) {
                                                       ?.length > 0 &&
                                                     item?.refund_status?.transaction_info.map(
                                                       (txn, idx) =>
-                                                        txn?.utr?.trim() ? (
+                                                        (
+                                                          txn?.utr || txn?.rrn
+                                                        )?.trim() ? (
                                                           <h6
                                                             className={
                                                               styles.urtText
@@ -1036,7 +1105,8 @@ export function Component({ blocks, globalConfig, fpi }) {
                                                             {t(
                                                               "resource.refund_order.utr"
                                                             )}{" "}
-                                                            : {txn.utr}
+                                                            :{" "}
+                                                            {txn.utr || txn.rrn}
                                                           </h6>
                                                         ) : null
                                                     )}
@@ -1074,6 +1144,9 @@ export function Component({ blocks, globalConfig, fpi }) {
                     case "extension-binding":
                       return <BlockRenderer block={block} key={key} />;
 
+                    case "customSection":
+                      return <BlockRenderer block={block} key={key} />;
+
                     default:
                       return (
                         <h1 key={key}>{t("resource.common.invalid_block")}</h1>
@@ -1090,7 +1163,10 @@ export function Component({ blocks, globalConfig, fpi }) {
                 <button
                   type="button"
                   className={`${styles.commonBtn} ${styles.cancelBtn}`}
-                  onClick={() => setInitial(!initial)}
+                  onClick={() => {
+                    setInitial(true);
+                    setSelectId("");
+                  }}
                 >
                   {t("resource.facets.cancel")}
                 </button>

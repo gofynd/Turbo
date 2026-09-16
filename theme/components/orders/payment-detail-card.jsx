@@ -3,6 +3,9 @@ import styles from "./styles/payment-detail-card.less";
 import { useGlobalTranslation, useGlobalStore, useFPI } from "fdk-core/utils";
 import { translateDynamicLabel, priceFormatCurrencySymbol, formatLocale } from "../../helper/utils";
 
+const toTitleCase = (value = "") =>
+  value.toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
+
 function PaymentDetailCard({ breakup, paymentInfo }) {
   const { t } = useGlobalTranslation("translation");
   const fpi = useFPI();
@@ -21,7 +24,7 @@ function PaymentDetailCard({ breakup, paymentInfo }) {
   return (
     <div className={`${styles.paymentMode}`}>
       <div className={`${styles.header} ${styles.boldsm}`}>
-        {t("resource.common.payment_mode")}
+        {toTitleCase(t("resource.common.payment_mode"))}
       </div>
       <div className={`${styles.info}`}>
         <div className={`${styles.wrapperflex}`}>

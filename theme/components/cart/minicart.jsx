@@ -1,6 +1,9 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useGlobalTranslation } from "fdk-core/utils";
-import { currencyFormat } from "../../helper/utils";
+import {
+  currencyFormat,
+  getProductImgAspectRatio,
+} from "../../helper/utils";
 import Modal from "@gofynd/theme-template/components/core/modal/modal";
 import "@gofynd/theme-template/components/core/modal/modal.css";
 import styles from "./minicart.less";
@@ -115,6 +118,22 @@ const MiniCartCoupons = ({
     couponCode || (appliedCoupon?.is_applied ? appliedCoupon?.code : "") || "";
   const selectedCouponId =
     couponId || (appliedCoupon?.is_applied ? appliedCoupon?.uid : "") || "";
+  const hasAppliedCoupon = Boolean(selectedCouponCode);
+  const previousAppliedCouponCode = useRef(selectedCouponCode);
+
+  useEffect(() => {
+    const couponWasApplied =
+      selectedCouponCode &&
+      previousAppliedCouponCode.current !== selectedCouponCode;
+
+    previousAppliedCouponCode.current = selectedCouponCode;
+
+    if (couponWasApplied) {
+      setShowCoupons(false);
+      setCouponInput("");
+      setShowCouponError(false);
+    }
+  }, [selectedCouponCode]);
 
   const handleApplyCoupon = () => {
     const trimmed = couponInput.trim();
@@ -153,18 +172,55 @@ const MiniCartCoupons = ({
     <div className={styles.couponsSection}>
       <div className={styles.couponToggle}>
         <PercentDiscountIcon />
-        <div className={styles.couponTitleText}>
-          {appliedCoupon?.code
-            ? `${t("resource.common.applied_caps")}: ${appliedCoupon.code}`
-            : "View Offers & Coupons"}
-        </div>
-        <button
-          type="button"
-          className={styles.couponToggleBtn}
-          onClick={handleToggleCoupons}
-        >
-          {showCoupons ? "HIDE" : "SHOW"}
-        </button>
+        {hasAppliedCoupon ? (
+          <>
+            <div className={styles.appliedCouponContent}>
+              <div className={styles.couponTitleText}>
+                {selectedCouponCode} Applied
+              </div>
+              {!showCoupons && (
+                <button
+                  type="button"
+                  className={styles.showMoreCouponsBtn}
+                  onClick={handleToggleCoupons}
+                >
+                  Show more coupon
+                </button>
+              )}
+            </div>
+            {showCoupons ? (
+              <button
+                type="button"
+                className={styles.hideCouponsBtn}
+                onClick={handleToggleCoupons}
+              >
+                HIDE
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={styles.removeAppliedCouponBtn}
+                onClick={() => onRemoveCouponClick(selectedCouponId)}
+                disabled={isCartUpdating || !selectedCouponId}
+              >
+                REMOVE
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <div className={styles.couponTitleText}>
+              View Offers &amp; Coupons
+            </div>
+            <button
+              type="button"
+              className={styles.couponToggleBtn}
+              onClick={handleToggleCoupons}
+            >
+              {showCoupons ? "HIDE" : "SHOW"}
+            </button>
+          </>
+        )}
       </div>
       {showCoupons && (
         <div className={styles.couponInputRow}>
@@ -260,7 +316,12 @@ const MiniCartBillSummary = ({
   );
 };
 
-const MiniCartFreeGifts = ({ freeGiftItems = [], t, onNavigateToProduct }) => {
+const MiniCartFreeGifts = ({
+  freeGiftItems = [],
+  t,
+  onNavigateToProduct,
+  globalConfig,
+}) => {
   if (!freeGiftItems.length) return null;
 
   return (
@@ -276,7 +337,9 @@ const MiniCartFreeGifts = ({ freeGiftItems = [], t, onNavigateToProduct }) => {
                 className={styles.freeGiftImage}
                 role="button"
                 tabIndex={0}
-                style={{ cursor: "pointer" }}
+                style={{
+                  cursor: "pointer",
+                }}
                 onClick={() => gift.slug && onNavigateToProduct?.(gift.slug)}
                 onKeyDown={(event) => {
                   if (
@@ -288,7 +351,15 @@ const MiniCartFreeGifts = ({ freeGiftItems = [], t, onNavigateToProduct }) => {
                   }
                 }}
               >
-                <img src={gift.image} alt={gift.name} />
+                <img
+                  src={gift.image}
+                  alt={gift.name}
+                  className={
+                    globalConfig?.img_fill
+                      ? styles.imageCover
+                      : styles.imageContain
+                  }
+                />
               </div>
             ) : (
               <div className={styles.freeGiftImageFallback} />
@@ -322,6 +393,7 @@ const MiniCartItem = ({
   onQuantityChange,
   onRemove,
   onNavigateToProduct = () => {},
+  globalConfig,
 }) => {
   const thumbnailUrl = item?.product?.images?.[0]?.url;
   const color = item?.product?.attributes?.color;
@@ -330,13 +402,17 @@ const MiniCartItem = ({
   const markedPrice =
     item?.price?.converted?.marked ?? item?.price?.base?.marked;
   const showDiscount = markedPrice && effectivePrice < markedPrice;
+  const imageAspectRatio = getProductImgAspectRatio(globalConfig);
   return (
     <div className={styles.item}>
       <div
         className={styles.thumbnailWrapper}
         role="button"
         tabIndex={0}
-        style={{ cursor: "pointer" }}
+        style={{
+          cursor: "pointer",
+          "--miniCartImageAspectRatio": imageAspectRatio,
+        }}
         onClick={() => onNavigateToProduct(item?.product?.slug)}
         onKeyDown={(event) => {
           if (
@@ -352,7 +428,11 @@ const MiniCartItem = ({
           <img
             src={thumbnailUrl.replace("original", "resize-w:200")}
             alt={item?.product?.name}
-            className={styles.thumbnail}
+            className={`${styles.thumbnail} ${
+              globalConfig?.img_fill
+                ? styles.imageCover
+                : styles.imageContain
+            }`}
           />
         ) : (
           <div className={styles.thumbnailFallback} />
@@ -455,6 +535,7 @@ const Minicart = ({
   onCouponListCloseModalClick = () => {},
   successCoupon,
   showCartDiscountPreview = true,
+  globalConfig = {},
 }) => {
   const { t } = useGlobalTranslation("translation");
 
@@ -528,8 +609,14 @@ const Minicart = ({
     <div className={styles.shimmerList}>
       {[0, 1, 2, 3].map((key) => (
         <div className={styles.item} key={key}>
-          <div className={styles.thumbnailWrapper}>
-            <Shimmer width="83px" height="100px" />
+          <div
+            className={styles.thumbnailWrapper}
+            style={{
+              "--miniCartImageAspectRatio":
+                getProductImgAspectRatio(globalConfig),
+            }}
+          >
+            <Shimmer width="100%" height="100%" />
           </div>
           <div className={styles.itemInfo}>
             <Shimmer width="60%" height="14px" />
@@ -572,12 +659,14 @@ const Minicart = ({
             onQuantityChange={handleQuantityChange}
             onRemove={handleRemove}
             onNavigateToProduct={handleNavigateToProduct}
+            globalConfig={globalConfig}
           />
         ))}
         <MiniCartFreeGifts
           freeGiftItems={freeGiftItems}
           t={t}
           onNavigateToProduct={handleNavigateToProduct}
+          globalConfig={globalConfig}
         />
         {isGstInput && (
           <div className={styles.gstCardWrapper}>

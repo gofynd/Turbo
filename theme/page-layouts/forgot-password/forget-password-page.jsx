@@ -4,9 +4,9 @@ import "@gofynd/theme-template/pages/forgot-password/forget-password.css";
 import styles from "./forget-password-page.less";
 import useForgetPassword from "./useForgetPassword";
 
-function ForgetPasswordPage({ fpi }) {
+function ForgetPasswordPage({ fpi, pageConfig }) {
   const forgotPasswordProps = useForgetPassword({ fpi });
-  return <ForgetPassword {...forgotPasswordProps} />;
+  return <ForgetPassword {...forgotPasswordProps} pageConfig={pageConfig} />;
 }
 
 export default ForgetPasswordPage;

@@ -7,6 +7,7 @@ import {
   TEXT_ALIGNMENT_MAP,
   IMAGE_OPTIMIZATION_CONFIG,
   RESPONSIVE_IMAGE_BREAKPOINTS,
+  TYPOGRAPHY_RULES,
 } from "./constant";
 import { useEffect, useState } from "react";
 
@@ -57,8 +58,7 @@ export const getEffectiveCarouselControls = (
   if (isDesktop) {
     const contentOverflows = itemLength > itemsPerViewport;
     return {
-      showArrows:
-        desktopConfig === "show_arrow" && contentOverflows,
+      showArrows: desktopConfig === "show_arrow" && contentOverflows,
       showDots: desktopConfig === "show_dots",
     };
   }
@@ -374,7 +374,10 @@ export const getResponsiveImageSrcSet = (
 
   const normalizedUrl = replaceImageVariant(url, "original");
   return sources
-    .map((source) => `${transformImage(normalizedUrl, source.width)} ${source.width}w`)
+    .map(
+      (source) =>
+        `${transformImage(normalizedUrl, source.width)} ${source.width}w`
+    )
     .join(", ");
 };
 
@@ -435,8 +438,7 @@ export const transformImage = (url, width, options = {}) => {
 
       // 2. Apply sharpening to prevent blurry images (especially after resize)
       const shouldSharpen =
-        options.sharpen !== false &&
-        IMAGE_OPTIMIZATION_CONFIG.SHARPEN.ENABLED;
+        options.sharpen !== false && IMAGE_OPTIMIZATION_CONFIG.SHARPEN.ENABLED;
       if (shouldSharpen) {
         const sharpness =
           options.sharpness || IMAGE_OPTIMIZATION_CONFIG.SHARPEN.INTENSITY;
@@ -746,7 +748,6 @@ export function priceFormatCurrencySymbol(
   }
 }
 
-
 export const getReviewRatingData = (customMeta) => {
   const data = {};
 
@@ -838,7 +839,7 @@ export const formatLocale = (locale, countryCode, isCurrencyLocale = false) => {
   }
   const finalLocale = locale.includes("-")
     ? locale
-    : `${locale}${countryCode ? "-" + countryCode : ""}`;
+    : `${locale}${countryCode ? `-${countryCode}` : ""}`;
   return isValidLocale(finalLocale) ? finalLocale : DEFAULT_UTC_LOCALE;
 };
 
@@ -898,8 +899,7 @@ export function createFieldValidation(field, t) {
   return (v) => {
     const value = v?.display_name || v;
     const isEmptyOrWhitespace =
-      value == null ||
-      (typeof value === "string" && value.trim() === "");
+      value == null || (typeof value === "string" && value.trim() === "");
     if (required && isEmptyOrWhitespace) {
       return `${display_name} ${t("resource.common.address.is_required")}.`;
     }
@@ -1237,13 +1237,13 @@ export const getAddressFromComponents = (components, name) => {
 
   return {
     address: address || null,
-    area: typeToName["sublocality_level_2"]?.long_name || null,
-    landmark: typeToName["sublocality_level_1"]?.long_name || null,
-    city: typeToName["locality"]?.long_name || null,
-    state: typeToName["administrative_area_level_1"]?.long_name || null,
-    area_code: typeToName["postal_code"]?.long_name || null,
-    country: typeToName["country"]?.long_name || null,
-    country_iso_code: typeToName["country"]?.short_name || null,
+    area: typeToName.sublocality_level_2?.long_name || null,
+    landmark: typeToName.sublocality_level_1?.long_name || null,
+    city: typeToName.locality?.long_name || null,
+    state: typeToName.administrative_area_level_1?.long_name || null,
+    area_code: typeToName.postal_code?.long_name || null,
+    country: typeToName.country?.long_name || null,
+    country_iso_code: typeToName.country?.short_name || null,
   };
 };
 
@@ -1276,7 +1276,7 @@ export function addLocaleToShareCartUrl(url, locale, supportedLocales) {
       pathSegments.unshift(locale);
     }
 
-    parsedUrl.pathname = "/" + pathSegments.join("/");
+    parsedUrl.pathname = `/${pathSegments.join("/")}`;
     return parsedUrl.toString();
   } catch (e) {
     console.error("Invalid URL:", e);
@@ -1608,4 +1608,64 @@ export const transformDisplayToAccordionContent = (rawOptions = []) => {
       return fn(opt);
     })
     .filter((item) => item.children?.length > 0);
+};
+
+const getHeadingMinRatio = (max) => {
+  if (max <= 72) return 0.71;
+  if (max <= 120) return 0.55;
+  if (max <= 184) return 0.32;
+  return 0.32;
+};
+
+const getDescriptionMinRatio = (max) => {
+  if (max <= 24) return 0.85;
+  if (max <= 42) return 0.8;
+  return getHeadingMinRatio(max);
+};
+
+export const getClampTypographySize = (value, variant = "heading") => {
+  const normalizedVariant = TYPOGRAPHY_RULES[variant] ? variant : "heading";
+  const rule = TYPOGRAPHY_RULES[normalizedVariant];
+  const parsed = parseFloat(`${value}`.trim());
+  const max =
+    Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : rule.fallback;
+
+  const minRatio =
+    normalizedVariant === "heading"
+      ? getHeadingMinRatio(max)
+      : getDescriptionMinRatio(max);
+  const minFloor = normalizedVariant === "heading" ? 24 : rule.minFloor;
+  const min = Math.min(max, Math.max(minFloor, Math.round(max * minRatio)));
+
+  return `clamp(${min}px, round(nearest, calc(${min}px + (${max} - ${min}) * ((100vw - ${rule.minViewport}px) / ${rule.maxViewport - rule.minViewport})), 1px), ${max}px)`;
+};
+
+export const getCustomFontSize = (value, variant = "heading") => {
+  const parsed = parseFloat(`${value}`.trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
+  if (parsed <= 42) return `${Math.round(parsed)}px`;
+  return getClampTypographySize(parsed, variant);
+};
+
+const HEADING_FONT_WEIGHT_VALUES = ["400", "500", "600", "700", "800"];
+const HEADING_TEXT_TRANSFORM_VALUES = [
+  "uppercase",
+  "lowercase",
+  "capitalize",
+];
+
+const getTypographyConfigValue = (value) => value?.value ?? value;
+
+export const getHeadingTypographyStyles = (config = {}) => {
+  const fontWeight = `${getTypographyConfigValue(config.heading_font_weight) || ""}`;
+  const textTransform = `${getTypographyConfigValue(config.heading_text_transform) || ""}`;
+
+  return {
+    ...(HEADING_FONT_WEIGHT_VALUES.includes(fontWeight) && {
+      "--section-heading-weight": fontWeight,
+    }),
+    ...(HEADING_TEXT_TRANSFORM_VALUES.includes(textTransform) && {
+      "--section-heading-text-transform": textTransform,
+    }),
+  };
 };

@@ -14,18 +14,28 @@
 
   .blogTitle {
     margin-bottom: 8px;
+    font-size: var(--section-heading-size, 28px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
+    line-height: calc(var(--section-heading-size, 28px) + 2px);
     @media @desktop {
       margin-bottom: 16px;
+      font-size: var(--section-heading-size, 32px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 32px) + 2px);
     }
   }
 
   .blogDescription {
-    font-size: 14px;
     margin: 0 auto;
     max-width: 620px;
     color: @TextBody;
-    @media @tablet {
-      font-size: 12px;
+    font-size: var(--section-description-size, 12px);
+    line-height: calc(var(--section-description-size, 12px) + 4px);
+    @media @desktop {
+      font-size: var(--section-description-size, 14px);
+      line-height: calc(var(--section-description-size, 14px) + 4px);
     }
   }
 }

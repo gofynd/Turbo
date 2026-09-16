@@ -5,6 +5,10 @@ import FyImage from "@gofynd/theme-template/components/core/fy-image/fy-image";
 import "@gofynd/theme-template/components/core/fy-image/fy-image.css";
 import useLocaleDirection from "../helper/hooks/useLocaleDirection";
 import {
+  getCustomFontSize,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
+import {
   Carousel,
   CarouselContent,
   CarouselItem,
@@ -23,6 +27,9 @@ export function Component({ props, globalConfig, blocks, preset }) {
     card_background: { value: cardBackground } = {},
     padding_top: { value: paddingTop = 16 } = {},
     padding_bottom: { value: paddingBottom = 16 } = {},
+    typography_preset,
+    heading_font_size,
+    description_font_size,
   } = props;
 
   const getTrustMarker = useMemo(
@@ -34,10 +41,25 @@ export function Component({ props, globalConfig, blocks, preset }) {
   const isHorizontalView =
     desktopLayout === "horizontal" || mobileLayout === "horizontal";
 
+  const isCustomTypography = typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(heading_font_size?.value || "28", "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(description_font_size?.value || "12", "description")
+    : undefined;
+
   const dynamicStyles = {
     paddingTop: `${paddingTop}px`,
     paddingBottom: `${paddingBottom}px`,
     "--img-background-color": cardBackground || globalConfig?.img_container_bg,
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--section-description-size": descriptionFontSize,
+      }),
   };
 
   return (
@@ -229,6 +251,58 @@ export const settings = {
       id: "description",
       default: "t:resource.default_values.add_description",
       label: "t:resource.common.description",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "28",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "12",
+      info: "Only applied when preset is Custom.",
     },
     {
       type: "color",

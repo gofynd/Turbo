@@ -162,10 +162,12 @@ export const VERIFY_OTP_FOR_REFUND_BANK_DETAILS = `mutation verifyOtpForRefundBa
 export const GET_REFUND_MODES = `query getRefundModesWithPriceBreakUp(
   $shipmentId: String!
   $lineNumbers: [ShipmentLineItem]
+  $nextState: String
 ) {
   getRefundModesWithPriceBreakUp(
     shipmentId: $shipmentId
     lineNumbers: $lineNumbers
+    nextState: $nextState
   ) {
     refund_options {
       slug

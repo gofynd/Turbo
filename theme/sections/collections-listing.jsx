@@ -6,7 +6,12 @@ import { useGlobalStore, useFPI } from "fdk-core/utils";
 import placeholderImage from "../assets/images/placeholder/collections-listing.png";
 import CollectionCard from "../components/collection-card/collection-card";
 import useLocaleDirectionHook from "../helper/hooks/useLocaleDirection";
-import { isRunningOnClient, getEffectiveCarouselControls } from "../helper/utils";
+import {
+  isRunningOnClient,
+  getEffectiveCarouselControls,
+  getCustomFontSize,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
 import { useWindowWidth } from "../helper/hooks";
 import {
   Carousel,
@@ -30,6 +35,9 @@ export function Component({ props, blocks, globalConfig, id: sectionId }) {
     img_container_bg,
     padding_top,
     padding_bottom,
+    typography_preset,
+    heading_font_size,
+    description_font_size,
   } = props;
 
   const itemsPerRowDesktop = Number(per_row?.value ?? 3);
@@ -168,10 +176,25 @@ export function Component({ props, blocks, globalConfig, id: sectionId }) {
   } ${layout_desktop?.value === "grid" ? styles.hideOnDesktop : ""}`;
   const { direction } = useLocaleDirectionHook();
 
+  const isCustomTypography = typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(heading_font_size?.value || "28", "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(description_font_size?.value || "14", "description")
+    : undefined;
+
   const dynamicStyles = {
     paddingTop: `${padding_top?.value ?? 16}px`,
     paddingBottom: `${padding_bottom?.value ?? 16}px`,
     "--bg-color": `${img_container_bg?.value || "#00000000"}`,
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--section-description-size": descriptionFontSize,
+      }),
   };
 
   const len = collectionsForScrollView.length;
@@ -275,9 +298,7 @@ export function Component({ props, blocks, globalConfig, id: sectionId }) {
                 <CarouselNext className={styles.carouselBtn} />
               </>
             )}
-            {showDots && (
-              <CarouselDots productsPerRow={itemsPerRowMobile} />
-            )}
+            {showDots && <CarouselDots productsPerRow={itemsPerRowMobile} />}
           </Carousel>
         </div>
       )}
@@ -346,6 +367,58 @@ export const settings = {
       default: "t:resource.default_values.collects_listing_description",
       label: "t:resource.common.description",
       info: "t:resource.common.section_description_text",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "28",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "14",
+      info: "Only applied when preset is Custom.",
     },
     {
       id: "layout_mobile",

@@ -29,7 +29,11 @@ const DefaultAddress = () => {
   );
 };
 
-const ProfileAddressPage = ({ fpi }) => {
+const ProfileAddressPage = ({
+  fpi,
+  sectionTitle = "My Addresses",
+  typographyStyle,
+}) => {
   const { t } = useGlobalTranslation("translation");
   const location = useLocation();
   const navigate = useNavigate();
@@ -376,11 +380,11 @@ const ProfileAddressPage = ({ fpi }) => {
       });
   };
 
-  const customFooter = (
+  const customFooter = ({ isDirty }) => (
     <div className={styles.actionBtns}>
       {!isEditMode ? (
         <button
-          // disabled={addressLoader}
+          disabled={addressLoader}
           className={`${styles.commonBtn} ${styles.btn}`}
           type="submit"
         >
@@ -388,7 +392,7 @@ const ProfileAddressPage = ({ fpi }) => {
         </button>
       ) : (
         <button
-          // disabled={addressLoader}
+          disabled={addressLoader || !isDirty}
           className={`${styles.commonBtn} ${styles.btn}`}
           type="submit"
         >
@@ -524,13 +528,13 @@ const ProfileAddressPage = ({ fpi }) => {
   );
 
   return (
-    <div className={styles.main}>
+    <div className={styles.main} style={typographyStyle}>
       {!isEditMode && !isCreateMode ? (
         <div>
           <div className={styles.addressContainer}>
             <div className={styles.addressHeader}>
               <div className={`${styles.title} ${styles["bold-md"]}`}>
-                {t("resource.common.address.my_address")}
+                {sectionTitle || t("resource.common.address.my_address")}
                 <span
                   className={`${styles.savedAddress} ${styles["bold-xxs"]}`}
                 >

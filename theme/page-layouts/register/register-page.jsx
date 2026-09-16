@@ -14,7 +14,7 @@ function RegisterPage({ fpi }) {
       bannerImage={pageConfig?.image_banner}
       bannerAlignment={pageConfig?.image_layout}
     >
-      <Register {...registerProps} />
+      <Register {...registerProps} pageConfig={pageConfig} />
     </AuthContainer>
   );
 }

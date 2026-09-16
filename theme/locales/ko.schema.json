@@ -161,7 +161,8 @@
         "transparent_header_info": "애플리케이션 배너 또는 이미지 슬라이드 쇼가 상단에 투명한 헤더를 적용하십시오."
       },
       "search_and_recommendation_extension": {
-        "enable": "Enable"
+        "enable": "Enable",
+        "enable_info": "Enable this only if the Search and Recommendation extension is installed on your sales channel. Enabling it without the extension installed will break the UI."
       },
       "footer": {
         "logo": "심벌 마크",

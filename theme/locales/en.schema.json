@@ -208,7 +208,8 @@
         "cart_icon_text_info": "Enter the text to display beside the cart icon"
       },
       "search_and_recommendation_extension": {
-        "enable": "Enable"
+        "enable": "Enable",
+        "enable_info": "Enable this only if the Search and Recommendation extension is installed on your sales channel. Enabling it without the extension installed will break the UI."
       },
       "copilot_configuration": {
         "storefront_copilot_actions": "Enable AI Action Mode.",

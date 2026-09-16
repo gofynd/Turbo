@@ -13,6 +13,7 @@ import { WISHLIST_PAGE_SIZE } from "../../helper/constant";
 import {
   getProductImgAspectRatio,
   getListingProductImageEffects,
+  getCustomFontSize,
   isRunningOnClient,
 } from "../../helper/utils";
 import productPlaceholder from "../../assets/images/placeholder3x4.png";
@@ -61,6 +62,8 @@ const useProductListing = ({ fpi, props }) => {
     grid_tablet = 3,
     grid_mob = 1,
     description = "",
+    typography_preset = "default",
+    description_font_size = "",
     show_add_to_cart = true,
     card_cta_text = t("resource.common.add_to_cart"),
     mandatory_pincode = true,
@@ -78,6 +81,10 @@ const useProductListing = ({ fpi, props }) => {
 
   const pageSize =
     loading_options === "infinite" ? INFINITE_PAGE_SIZE : page_size;
+  const isCustomTypography = typography_preset === "custom";
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(description_font_size || "14", "description")
+    : "";
 
   const addToCartConfigs = {
     mandatory_pincode,
@@ -670,6 +677,7 @@ const useProductListing = ({ fpi, props }) => {
       ? `${t("resource.common.result_for")} "${searchParams.get("q")}"`
       : "",
     description,
+    descriptionFontSize,
     filterList,
     selectedFilters,
     sortList: sortOn,

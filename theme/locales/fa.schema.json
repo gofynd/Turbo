@@ -161,7 +161,8 @@
         "transparent_header_info": "هنگامی که بنر برنامه یا نمایش اسلاید تصویر در بالا نشان می دهد ، از هدر شفاف استفاده کنید"
       },
       "search_and_recommendation_extension": {
-        "enable": "Enable"
+        "enable": "Enable",
+        "enable_info": "Enable this only if the Search and Recommendation extension is installed on your sales channel. Enabling it without the extension installed will break the UI."
       },
       "footer": {
         "logo": "لوگو",

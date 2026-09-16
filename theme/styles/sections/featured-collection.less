@@ -56,16 +56,32 @@
   }
   .sectionHeading {
     margin-bottom: 16px;
+    font-size: var(--section-heading-size, 28px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
+    line-height: calc(var(--section-heading-size, 28px) + 2px);
     @media @tablet {
       margin-bottom: 8px;
+    }
+    @media @desktop {
+      font-size: var(--section-heading-size, 32px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 32px) + 2px);
     }
   }
   .description {
     max-width: 590px;
     margin: 0 auto;
     margin-bottom: 16px;
+    font-size: var(--section-description-size, 12px);
+    line-height: calc(var(--section-description-size, 12px) + 4px);
     @media @tablet {
       margin-bottom: 16px;
+    }
+    @media @desktop {
+      font-size: var(--section-description-size, 16px);
+      line-height: calc(var(--section-description-size, 16px) + 4px);
     }
   }
 }
@@ -192,7 +208,6 @@
       padding-inline-start: 10px;
     }
   }
-
 
   :global {
     .slick-list {

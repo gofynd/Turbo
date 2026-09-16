@@ -17,6 +17,30 @@
   @media @mobile {
     padding-inline: @SectionInlinePaddingMobile;
   }
+
+  .sectionHeading {
+    font-size: var(--section-heading-size, 28px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
+    line-height: calc(var(--section-heading-size, 28px) + 2px);
+
+    @media @desktop {
+      font-size: var(--section-heading-size, 32px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 32px) + 2px);
+    }
+  }
+
+  .description {
+    font-size: var(--section-description-size, 12px);
+    line-height: calc(var(--section-description-size, 12px) + 4px);
+
+    @media @desktop {
+      font-size: var(--section-description-size, 16px);
+      line-height: calc(var(--section-description-size, 16px) + 4px);
+    }
+  }
 }
 
 .imageGallery {

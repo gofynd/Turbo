@@ -2,7 +2,7 @@
 
 .sitemapWrapper {
   width: 100%;
-  padding:0px 80px;
+  padding: 0px 80px;
 }
 
 .sitemapContainer {
@@ -17,7 +17,9 @@
   .sitemapTitle {
     color: @TextBody;
     font-weight: 600;
-    font-size: 32px;
+    font-size: var(--section-heading-size, 32px);
+    font-weight: var(--section-heading-weight, 600);
+    text-transform: var(--section-heading-text-transform);
     line-height: 1.1;
     text-align: center;
   }
@@ -95,7 +97,7 @@
         top: 8px;
         line-height: 1.2;
         font-weight: 700;
-        color: #a3a3a3;
+        color: @TextBody;
       }
 
       a {

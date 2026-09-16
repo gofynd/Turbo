@@ -36,8 +36,16 @@ div[data-cardtype="BRANDS"] .streach picture {
 .section-heading {
   text-align: center;
   margin-bottom: 4px;
+  font-size: var(--section-heading-size, 28px);
+  font-weight: var(--section-heading-weight, 700);
+  text-transform: var(--section-heading-text-transform);
+  line-height: calc(var(--section-heading-size, 28px) + 2px);
   @media @desktop {
     margin-bottom: 16px;
+    font-size: var(--section-heading-size, 32px);
+    font-weight: var(--section-heading-weight, 700);
+    text-transform: var(--section-heading-text-transform);
+    line-height: calc(var(--section-heading-size, 32px) + 2px);
   }
   &.logo-only {
     margin-bottom: 4px;
@@ -53,11 +61,15 @@ div[data-cardtype="BRANDS"] .streach picture {
   max-width: 750px;
   margin-inline-start: auto;
   margin-inline-end: auto;
+  font-size: var(--section-description-size, 12px);
+  line-height: calc(var(--section-description-size, 12px) + 4px);
   @media @tablet {
     margin-bottom: 24px;
   }
   @media @desktop {
     margin-bottom: 32px;
+    font-size: var(--section-description-size, 14px);
+    line-height: calc(var(--section-description-size, 14px) + 4px);
   }
 }
 

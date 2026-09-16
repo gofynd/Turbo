@@ -192,12 +192,15 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
     followed,
     promotions,
     selectPincodeError,
+    pincodeShakeTrigger,
+    triggerPincodeShake,
     pincodeErrorMessage,
     setCurrentSize,
     addToWishList,
     removeFromWishlist,
     addProductForCheckout,
     checkPincode,
+    setPincodeDraft,
     setPincodeErrorMessage,
     isPageLoading,
     pincodeInput,
@@ -225,6 +228,13 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
     fetchBundlesByChild,
     is_serviceable,
   } = useProductDescription({ fpi, slug, size, props, cachedProductData });
+
+  const canValidateInlineMandatoryPincode =
+    props?.mandatory_pincode?.value &&
+    isServiceabilityPincodeOnly &&
+    !isCrossBorderOrder;
+  const isCheckoutDisabledByServiceability =
+    is_serviceable === false && !canValidateInlineMandatoryPincode;
 
   const { onUpdateCartItems, isCartUpdating, cartItems } = useCart(fpi, false);
 
@@ -1240,7 +1250,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
                                         }}
                                         disabled={
                                           isLoadingCart ||
-                                          is_serviceable === false
+                                          isCheckoutDisabledByServiceability
                                         }
                                       >
                                         {t("resource.common.add_to_cart")}
@@ -1284,7 +1294,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
                                         }}
                                         disabled={
                                           isLoadingCart ||
-                                          is_serviceable === false
+                                          isCheckoutDisabledByServiceability
                                         }
                                         startIcon={
                                           <BuyNowIcon
@@ -1318,7 +1328,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
                                       }}
                                       disabled={
                                         isLoadingCart ||
-                                        is_serviceable === false
+                                        isCheckoutDisabledByServiceability
                                       }
                                       startIcon={
                                         <BuyNowIcon
@@ -1453,9 +1463,11 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
                                   productPriceBySlug?.delivery_promise
                                 }
                                 selectPincodeError={selectPincodeError}
+                                pincodeShakeTrigger={pincodeShakeTrigger}
                                 pincodeErrorMessage={pincodeErrorMessage}
                                 setErrorMessage={setErrorMessage}
                                 checkPincode={checkPincode}
+                                onPincodeChange={setPincodeDraft}
                                 fpi={fpi}
                                 pincodeInput={pincodeInput}
                                 isValidDeliveryLocation={
@@ -1742,6 +1754,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
             onSizeSelection={onSizeSelection}
             productPriceBySlug={productPriceBySlug}
             mandatoryPincode={props?.mandatory_pincode?.value}
+            onPincodeValidationError={triggerPincodeShake}
             isSizeGuideAvailable={blockProps.size_guide && isSizeGuideAvailable}
             isMto={isMto}
             is_serviceable={is_serviceable}
@@ -1751,12 +1764,14 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
               pincode,
               deliveryPromise: productPriceBySlug?.delivery_promise,
               selectPincodeError,
+              pincodeShakeTrigger,
               pincodeErrorMessage,
               pincodeInput,
               isValidDeliveryLocation,
               deliveryLocation,
               isServiceabilityPincodeOnly,
               checkPincode,
+              onPincodeChange: setPincodeDraft,
               setErrorMessage,
               setPincodeErrorMessage,
               showLogo: blockProps.show_logo,

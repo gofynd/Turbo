@@ -32,7 +32,9 @@
 .boldmd {
   font-family: var(--font-body);
   font-weight: 600;
-  font-size: 16px;
+  font-size: var(--section-heading-size, 16px);
+  font-weight: var(--section-heading-weight, 600);
+  text-transform: var(--section-heading-text-transform);
   line-height: 1.4;
   color: @TextHeading;
 }
@@ -42,7 +44,7 @@
   font-weight: 400;
   font-size: 14px;
   line-height: 1.4;
-  color: @DustyGray;
+  color: @TextBody;
 
   @media @mobile {
     font-size: 12px;
@@ -52,7 +54,7 @@
 .filterButton {
   width: 36px;
   height: 36px;
-  border: 1px solid @UserAlertButtonLink;
+  border: 1px solid @TextBody;
   background: @White;
   border-radius: 4px;
   display: flex;
@@ -74,7 +76,7 @@
   .filterIcon {
     width: 24px;
     height: 24px;
-    color: @UserAlertButtonLink;
+    color: @TextBody;
   }
 }
 

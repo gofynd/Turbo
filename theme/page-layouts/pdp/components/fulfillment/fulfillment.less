@@ -45,6 +45,19 @@
 
         svg {
           flex: 0 0 24px;
+
+          path[id="Rectangle"] {
+            fill: none;
+          }
+
+          [id="Oval-16"] {
+            fill: none;
+            stroke: @TextBody;
+          }
+
+          path:not([id]) {
+            fill: @TextBody;
+          }
         }
 
         .foDetails {

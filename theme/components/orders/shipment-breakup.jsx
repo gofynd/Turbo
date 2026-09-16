@@ -3,6 +3,9 @@ import { useGlobalStore, useGlobalTranslation } from "fdk-core/utils";
 import { priceFormatCurrencySymbol, formatLocale } from "../../helper/utils";
 import styles from "./styles/shipment-breakup.less";
 
+const toTitleCase = (value = "") =>
+  value.toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
+
 function ShipmentBreakup({ fpi, breakup, shipmentInfo }) {
   const { t } = useGlobalTranslation("translation");
   const [type, setType] = useState("my-orders");
@@ -29,7 +32,7 @@ function ShipmentBreakup({ fpi, breakup, shipmentInfo }) {
   return (
     <div className={`${styles.billing} ${styles.lightsm}`}>
       <div className={`${styles.title} ${styles.boldsm}`}>
-        {t("resource.common.billing_caps")}
+        {toTitleCase(t("resource.common.billing_caps"))}
       </div>
       <>
         {breakupValues()?.map((item, index) => (

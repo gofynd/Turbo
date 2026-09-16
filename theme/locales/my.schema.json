@@ -161,7 +161,8 @@
         "transparent_header_info": "လျှောက်လွှာအလံသို့မဟုတ်ပုံတွင်ပုံတစ်ပုံဆလိုက်ရှိုးပြပွဲတွင်ပွင့်လင်းမြင်သာသောခေါင်းစီးကိုအသုံးပြုပါ"
       },
       "search_and_recommendation_extension": {
-        "enable": "Enable"
+        "enable": "Enable",
+        "enable_info": "Enable this only if the Search and Recommendation extension is installed on your sales channel. Enabling it without the extension installed will break the UI."
       },
       "footer": {
         "logo": "လိုဂို",

@@ -2,6 +2,13 @@ import React from "react";
 import styles from "./refund-summary.less";
 import { useGlobalTranslation } from "fdk-core/utils";
 
+const formatAmount = (currency, value) => {
+  const amount = String(value ?? "");
+  return amount.startsWith("-")
+    ? `-${currency}${amount.slice(1)}`
+    : `${currency}${amount}`;
+};
+
 const RefundSummary = ({
   refundBreakup,
   title = "Refund Summary",
@@ -45,37 +52,30 @@ const RefundSummary = ({
                       : amountFontClass
                   }
                 >
-                  {currency}
-                  {item.value}
+                  {formatAmount(currency, item.value)}
                 </span>
               </div>
 
-              {/* Render sub deductions if available. The API returns deduction
-                  totals as positive numbers (refund-breakup.jsx prepends the "-"
-                  sign in the UI for the same data), so > 0 only skips the
-                  itemized rows when the deduction amount is zero. */}
-              {isDeduction &&
-                Number(item.value) > 0 &&
-                item?.sub_values?.length > 0 && (
-                  <div className={styles.chargesContainer}>
-                    {item.sub_values.map((subItem, subIndex) => (
-                      <div
-                        key={`sub-deduction-${subIndex}`}
-                        className={styles.amountContent}
+              {/* Render sub deductions whenever the API provides them. */}
+              {isDeduction && item?.sub_values?.length > 0 && (
+                <div className={styles.chargesContainer}>
+                  {item.sub_values.map((subItem, subIndex) => (
+                    <div
+                      key={`sub-deduction-${subIndex}`}
+                      className={styles.amountContent}
+                    >
+                      <span className={`${customClass} ${amountFontClass}`}>
+                        {subItem.display}
+                      </span>
+                      <span
+                        className={`${styles.deductionAmount} ${customClass}`}
                       >
-                        <span className={`${customClass} ${amountFontClass}`}>
-                          {subItem.display}
-                        </span>
-                        <span
-                          className={`${styles.deductionAmount} ${customClass}`}
-                        >
-                          {currency}
-                          {subItem.value}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                        {formatAmount(currency, subItem.value)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </React.Fragment>
           );
         })}
@@ -88,8 +88,7 @@ const RefundSummary = ({
         <div className={styles.TotalAmountContent}>
           <h6 className={customSubTitleClass}>{refundAmountItem.display}</h6>
           <h6 className={customSubTitleClass}>
-            {currency}
-            {refundAmountItem.value}
+            {formatAmount(currency, refundAmountItem.value)}
           </h6>
         </div>
       )}

@@ -57,6 +57,8 @@ const MediaWithTextSectionChunk = loadable(() => import(/* webpackChunkName:"Med
 
 const MultiCollectionProductListSectionChunk = loadable(() => import(/* webpackChunkName:"MultiCollectionProductListSectionChunk" */ './multi-collection-product-list.jsx'));
 
+const NotFoundPageSectionChunk = loadable(() => import(/* webpackChunkName:"NotFoundPageSectionChunk" */ './not-found-page.jsx'));
+
 const OrderDetailsSectionChunk = loadable(() => import(/* webpackChunkName:"OrderDetailsSectionChunk" */ './order-details.jsx'));
 
 const OrderStatusSectionChunk = loadable(() => import(/* webpackChunkName:"OrderStatusSectionChunk" */ './order-status.jsx'));
@@ -64,8 +66,6 @@ const OrderStatusSectionChunk = loadable(() => import(/* webpackChunkName:"Order
 const OrderTrackingDetailsSectionChunk = loadable(() => import(/* webpackChunkName:"OrderTrackingDetailsSectionChunk" */ './order-tracking-details.jsx'));
 
 const OrderTrackingSectionChunk = loadable(() => import(/* webpackChunkName:"OrderTrackingSectionChunk" */ './order-tracking.jsx'));
-
-const PageNotFoundSectionChunk = loadable(() => import(/* webpackChunkName:"PageNotFoundSectionChunk" */ './page-not-found.jsx'));
 
 const PrivacyPolicySectionChunk = loadable(() => import(/* webpackChunkName:"PrivacyPolicySectionChunk" */ './privacy-policy.jsx'));
 
@@ -176,6 +176,8 @@ const getbundle = (type) => {
             return (props) => <MediaWithTextSectionChunk {...props}/>;
         case 'multi-collection-product-list':
             return (props) => <MultiCollectionProductListSectionChunk {...props}/>;
+        case 'not-found-page':
+            return (props) => <NotFoundPageSectionChunk {...props}/>;
         case 'order-details':
             return (props) => <OrderDetailsSectionChunk {...props}/>;
         case 'order-status':
@@ -184,8 +186,6 @@ const getbundle = (type) => {
             return (props) => <OrderTrackingDetailsSectionChunk {...props}/>;
         case 'order-tracking':
             return (props) => <OrderTrackingSectionChunk {...props}/>;
-        case 'page-not-found':
-            return (props) => <PageNotFoundSectionChunk {...props}/>;
         case 'privacy-policy':
             return (props) => <PrivacyPolicySectionChunk {...props}/>;
         case 'product-description':
@@ -271,11 +271,11 @@ export default {
         'login': { ...LoginSectionChunk, Component: getbundle('login') },
         'media-with-text': { ...MediaWithTextSectionChunk, Component: getbundle('media-with-text') },
         'multi-collection-product-list': { ...MultiCollectionProductListSectionChunk, Component: getbundle('multi-collection-product-list') },
+        'not-found-page': { ...NotFoundPageSectionChunk, Component: getbundle('not-found-page') },
         'order-details': { ...OrderDetailsSectionChunk, Component: getbundle('order-details') },
         'order-status': { ...OrderStatusSectionChunk, Component: getbundle('order-status') },
         'order-tracking-details': { ...OrderTrackingDetailsSectionChunk, Component: getbundle('order-tracking-details') },
         'order-tracking': { ...OrderTrackingSectionChunk, Component: getbundle('order-tracking') },
-        'page-not-found': { ...PageNotFoundSectionChunk, Component: getbundle('page-not-found') },
         'privacy-policy': { ...PrivacyPolicySectionChunk, Component: getbundle('privacy-policy') },
         'product-description': { ...ProductDescriptionSectionChunk, Component: getbundle('product-description') },
         'product-listing': { ...ProductListingSectionChunk, Component: getbundle('product-listing') },

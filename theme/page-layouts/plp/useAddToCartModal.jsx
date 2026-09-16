@@ -53,6 +53,10 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
   const [currentPincode, setCurrentPincode] = useState(
     (pincodeDetails?.localityValue ?? locationDetails?.pincode) || ""
   );
+  const [verifiedPincode, setVerifiedPincode] = useState(
+    (pincodeDetails?.localityValue ?? locationDetails?.pincode) || ""
+  );
+  const [pincodeShakeTrigger, setPincodeShakeTrigger] = useState(0);
   const [pincodeErrorMessage, setPincodeErrorMessage] = useState("");
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   const [sizeError, setSizeError] = useState(false);
@@ -241,6 +245,7 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
         if (localityData?.data?.locality) {
           const productPriceData = await fetchProductPrice("", productSlug);
 
+          setVerifiedPincode(postCode);
           setProductData((prevData) => ({
             ...prevData,
             productPrice: productPriceData || {},
@@ -304,11 +309,26 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
 
       // Skip mandatory pincode check when international is enabled and seller country != location country
       if (!isCrossBorderOrder) {
+        const draftPincode = currentPincode?.trim?.() || "";
+        const hasEnteredPincode = Boolean(draftPincode);
+        const hasUnverifiedPincode =
+          hasEnteredPincode && draftPincode !== verifiedPincode;
+        const hasRequiredEmptyPincode =
+          pageConfig?.mandatory_pincode && !draftPincode;
+
+        if (hasUnverifiedPincode || hasRequiredEmptyPincode) {
+          setPincodeErrorMessage(t("resource.product.enter_valid_location"));
+          if (pageConfig?.mandatory_pincode) {
+            setPincodeShakeTrigger((currentTrigger) => currentTrigger + 1);
+          }
+          return;
+        }
         if (
           pageConfig?.mandatory_pincode &&
           (currentPincode?.length !== 6 || pincodeErrorMessage.length)
         ) {
           setPincodeErrorMessage(t("resource.product.enter_valid_location"));
+          setPincodeShakeTrigger((currentTrigger) => currentTrigger + 1);
           return;
         }
         if (
@@ -401,6 +421,7 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
     [
       pageConfig,
       currentPincode,
+      verifiedPincode,
       pincodeErrorMessage,
       sizeError,
       productData,
@@ -503,16 +524,18 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
   };
 
   useEffect(() => {
-    setCurrentPincode(
-      (pincodeDetails?.localityValue ?? locationDetails?.pincode) || ""
-    );
+    const savedPincode =
+      (pincodeDetails?.localityValue ?? locationDetails?.pincode) || "";
+    setCurrentPincode(savedPincode);
+    setVerifiedPincode(savedPincode);
   }, [pincodeDetails, locationDetails]);
 
   useEffect(() => {
     if (!isOpen) {
-      setCurrentPincode(
-        (pincodeDetails?.localityValue ?? locationDetails?.pincode) || ""
-      );
+      const savedPincode =
+        (pincodeDetails?.localityValue ?? locationDetails?.pincode) || "";
+      setCurrentPincode(savedPincode);
+      setVerifiedPincode(savedPincode);
     }
   }, [isOpen]);
 
@@ -582,6 +605,7 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
         tatMessage,
         isServiceability,
         pincodeErrorMessage,
+        pincodeShakeTrigger,
         setPincodeErrorMessage,
         availableFOCount: fulfillment_option?.count || 1,
         checkPincode,
@@ -591,6 +615,7 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
         currentPincode,
         tatMessage,
         pincodeErrorMessage,
+        pincodeShakeTrigger,
         fulfillmentOptions,
         checkPincode,
         isCrossBorderOrder,

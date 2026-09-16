@@ -62,6 +62,8 @@ function ProfileDetailsForm({
   isLoading,
   countryCode = "91",
   syncedMobileNumber = null,
+  title = "My Profile",
+  typographyStyle,
 }) {
   const { t } = useGlobalTranslation("translation");
 
@@ -156,7 +158,7 @@ function ProfileDetailsForm({
   const {
     handleSubmit,
     control,
-    formState: { errors },
+    formState: { errors, isDirty },
     reset,
     setValue,
   } = useForm({ defaultValues });
@@ -215,9 +217,13 @@ function ProfileDetailsForm({
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className={styles.profileForm}>
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      className={styles.profileForm}
+      style={typographyStyle}
+    >
       <div className={styles.formHeader}>
-        <h1 className={styles.formTitle}>My Profile</h1>
+        <h1 className={styles.formTitle}>{title}</h1>
       </div>
 
       <div className={styles.formDivider}></div>
@@ -508,7 +514,7 @@ function ProfileDetailsForm({
       <FyButton
         type="submit"
         className={styles.submitButton}
-        disabled={isLoading}
+        disabled={isLoading || !isDirty}
         fullWidth
       >
         {t("resource.facets.update") || "UPDATE"}

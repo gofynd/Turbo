@@ -2,10 +2,12 @@ import React from "react";
 import { useFPI, useGlobalTranslation } from "fdk-core/utils";
 import FaqPage from "@gofynd/theme-template/pages/faq";
 import "@gofynd/theme-template/pages/faq/faq.css";
+import "../styles/sections/faq.less";
 
 import useFaq from "../page-layouts/faq/useFaq";
 import EmptyState from "../components/empty-state/empty-state";
 import EmptyFaqIcon from "../assets/images/no-faq.svg";
+import emptyStateStyles from "../components/empty-state/empty-state.less";
 import { FAQ_CATEGORIES, FAQS_BY_CATEGORY } from "../queries/faqQuery";
 
 export function Component() {
@@ -20,7 +22,7 @@ export function Component() {
         <EmptyState
           customClassName={props.customClassName}
           title={t("resource.faq.no_frequently_asked_questions_found")}
-          Icon={<EmptyFaqIcon />}
+          Icon={<EmptyFaqIcon className={emptyStateStyles.textBodyIcon} />}
           showButton={false}
         />
       )}

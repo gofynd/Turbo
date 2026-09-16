@@ -31,6 +31,15 @@
     margin-bottom: 32px;
     h2 {
       margin-inline-end: 12px;
+      font-size: var(--section-heading-size, 28px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 28px) + 2px);
+
+      @media @desktop {
+        font-size: var(--section-heading-size, 32px);
+        line-height: calc(var(--section-heading-size, 32px) + 2px);
+      }
     }
     &.isViewAllCta {
       padding-inline-end: 55px + @viewAllCtaRight;
@@ -47,6 +56,13 @@
     .description {
       max-width: 590px;
       margin-top: 16px;
+      font-size: var(--section-description-size, 12px);
+      line-height: calc(var(--section-description-size, 12px) + 4px);
+
+      @media @desktop {
+        font-size: var(--section-description-size, 16px);
+        line-height: calc(var(--section-description-size, 16px) + 4px);
+      }
     }
   }
 

@@ -54,6 +54,7 @@
     // margin-top: 15px;
   }
 }
+
 .customStyles {
   @media @tablet {
     padding-left: 16px !important;
@@ -63,6 +64,14 @@
 .customStylesShipment {
   @media @tablet {
     border-radius: 0;
+  }
+}
+
+.disabledCheckoutStepActions {
+  :global([class*="rightSelected"]) {
+    pointer-events: none;
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 }
 

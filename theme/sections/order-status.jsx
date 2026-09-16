@@ -1,9 +1,8 @@
 import React from "react";
 import { useFPI, useGlobalTranslation, useGlobalStore } from "fdk-core/utils";
-import { FDKLink } from "fdk-core/components";
+import { FDKLink, BlockRenderer } from "fdk-core/components";
 import { BagImage } from "@gofynd/theme-template/components/bag/bag";
 import Accordion from "@gofynd/theme-template/components/accordion/accordion";
-import { transformDisplayToAccordionContent } from "../helper/utils";
 import CartGiftItem from "@gofynd/theme-template/pages/order-status/components/cart-gift-item/cart-gift-item";
 import PriceBreakup from "@gofynd/theme-template/components/price-breakup/price-breakup";
 import FyButton from "@gofynd/theme-template/components/core/fy-button/fy-button";
@@ -23,6 +22,7 @@ import {
   priceFormatCurrencySymbol,
   currencyFormat,
   getGroupedShipmentBags,
+  transformDisplayToAccordionContent,
 } from "../helper/utils";
 import styles from "../styles/order-status.less";
 
@@ -342,7 +342,9 @@ function ProductItem({
         <div className={styles.prodItemData}>
           <div className={styles.productDetails}>
             {brand && <div className={styles.brandName}>{brand}</div>}
-            <div className={styles.productName}>{name}</div>
+            <div className={styles.productName} title={name}>
+              {name}
+            </div>
             <div className={styles.sizeInfo}>
               <div className={styles.sizeQuantity}>
                 {size && (
@@ -376,7 +378,10 @@ function ProductItem({
               )}
               {markedPrice > 0 && markedPrice > effectivePrice && (
                 <div className={styles.discount}>
-                  {Math.round(((markedPrice - effectivePrice) / markedPrice) * 100)}% OFF
+                  {Math.round(
+                    ((markedPrice - effectivePrice) / markedPrice) * 100
+                  )}
+                  % OFF
                 </div>
               )}
             </div>
@@ -420,20 +425,362 @@ function ProductItem({
 }
 
 // Price Breakup Component
-function OrderPriceBreakup({ orderData, t }) {
-  const getItemCount = () => {
-    return orderData?.shipments?.reduce((total, ship) => {
-      total += ship.bags.length;
-      return total;
-    }, 0);
+function getOrderItemCount(orderData) {
+  return orderData?.shipments?.reduce((total, ship) => {
+    total += ship.bags.length;
+    return total;
+  }, 0);
+}
+
+function getOrderPriceSummary(orderData) {
+  return (orderData?.shipments || []).reduce(
+    (summary, shipment) => {
+      const prices = shipment?.prices || {};
+
+      return {
+        amountPaid: summary.amountPaid + (Number(prices.amount_paid) || 0),
+        discount: summary.discount + (Number(prices.discount) || 0),
+        priceEffective:
+          summary.priceEffective + (Number(prices.price_effective) || 0),
+        priceMarked: summary.priceMarked + (Number(prices.price_marked) || 0),
+      };
+    },
+    {
+      amountPaid: 0,
+      discount: 0,
+      priceEffective: 0,
+      priceMarked: 0,
+    }
+  );
+}
+
+function mergePaymentInfoAmount(existingPaymentInfo, paymentInfo) {
+  if (!existingPaymentInfo) {
+    return {
+      ...paymentInfo,
+      amount: Number(paymentInfo?.amount) || 0,
+    };
+  }
+
+  return {
+    ...paymentInfo,
+    ...existingPaymentInfo,
+    amount:
+      (Number(existingPaymentInfo?.amount) || 0) +
+      (Number(paymentInfo?.amount) || 0),
+    currency_code:
+      existingPaymentInfo?.currency_code || paymentInfo?.currency_code,
+    currency_symbol:
+      existingPaymentInfo?.currency_symbol || paymentInfo?.currency_symbol,
+    logo: existingPaymentInfo?.logo || paymentInfo?.logo,
   };
+}
+
+function getOrderPaymentInfos(orderData) {
+  if (!orderData?.shipments?.length) {
+    return (orderData?.payment_info || []).filter(Boolean);
+  }
+
+  const paymentInfosBySplitIndex = [];
+
+  (orderData?.shipments || []).forEach((shipment) => {
+    (shipment?.payment_info || [])
+      .filter(Boolean)
+      .forEach((paymentInfo, index) => {
+        paymentInfosBySplitIndex[index] = mergePaymentInfoAmount(
+          paymentInfosBySplitIndex[index],
+          paymentInfo
+        );
+      });
+  });
+
+  return paymentInfosBySplitIndex.filter(Boolean);
+}
+
+function isCompletedPayment(paymentInfo) {
+  const status = String(paymentInfo?.status || "").toLowerCase();
+
+  return ["paid", "success", "successful", "complete", "completed"].includes(
+    status
+  );
+}
+
+function isUnpaidPayment(paymentInfo) {
+  const status = String(paymentInfo?.status || "").toLowerCase();
+
+  return ["unpaid", "not_paid", "not paid"].includes(status);
+}
+
+function isCodPayment(paymentInfo) {
+  const paymentIdentifiers = [
+    paymentInfo?.mop,
+    paymentInfo?.mode,
+    paymentInfo?.code,
+    paymentInfo?.name,
+    paymentInfo?.display_name,
+    paymentInfo?.payment_mode,
+  ].map((item) => String(item || "").toUpperCase());
+
+  return paymentIdentifiers.some(
+    (item) =>
+      item === "COD" ||
+      item.includes("CASH ON DELIVERY") ||
+      item.includes("CASH_ON_DELIVERY")
+  );
+}
+
+function shouldShowSplitBreakupPayment(paymentInfo) {
+  return (
+    isCompletedPayment(paymentInfo) ||
+    (isCodPayment(paymentInfo) && isUnpaidPayment(paymentInfo))
+  );
+}
+
+function getMergedPaymentInfos(orderData) {
+  const paymentModeMap = {};
+
+  getOrderPaymentInfos(orderData).forEach((paymentInfo) => {
+    const modeKey =
+      paymentInfo?.mode ||
+      paymentInfo?.mop ||
+      paymentInfo?.display_name ||
+      "OTHER";
+
+    if (!paymentModeMap[modeKey]) {
+      paymentModeMap[modeKey] = {
+        ...paymentInfo,
+        amount: Number(paymentInfo?.amount) || 0,
+      };
+      return;
+    }
+
+    paymentModeMap[modeKey].amount += Number(paymentInfo?.amount) || 0;
+  });
+
+  return Object.values(paymentModeMap);
+}
+
+function getOrderCurrency(orderData) {
+  return {
+    code:
+      orderData?.breakup_values?.find((item) => item?.currency_code)
+        ?.currency_code ||
+      orderData?.shipments?.find((shipment) => shipment?.prices?.currency_code)
+        ?.prices?.currency_code,
+    symbol:
+      orderData?.breakup_values?.find((item) => item?.currency_symbol)
+        ?.currency_symbol ||
+      orderData?.shipments?.find(
+        (shipment) => shipment?.prices?.currency_symbol
+      )?.prices?.currency_symbol,
+  };
+}
+
+function getSplitOrderPriceSummary(orderData) {
+  const priceSummary = getOrderPriceSummary(orderData);
+  const payments = getOrderPaymentInfos(orderData).filter(
+    shouldShowSplitBreakupPayment
+  );
+  const paidAmount = payments
+    .filter(isCompletedPayment)
+    .reduce(
+      (total, paymentInfo) => total + (Number(paymentInfo.amount) || 0),
+      0
+    );
+  const amountToCollect = payments
+    .filter(
+      (paymentInfo) => isCodPayment(paymentInfo) && isUnpaidPayment(paymentInfo)
+    )
+    .reduce(
+      (total, paymentInfo) => total + (Number(paymentInfo.amount) || 0),
+      0
+    );
+  const amountPaid =
+    paidAmount ||
+    (amountToCollect ? 0 : priceSummary.amountPaid) ||
+    payments.reduce(
+      (total, paymentInfo) => total + (Number(paymentInfo.amount) || 0),
+      0
+    );
+
+  return {
+    amountPaid,
+    amountToCollect,
+    payments,
+  };
+}
+
+function isTotalBreakupItem(item) {
+  return item?.key === "total" || item?.name === "total";
+}
+
+function getVisibleOrderBreakupValues(orderData) {
+  const breakUpValues = Array.isArray(orderData?.breakup_values)
+    ? orderData.breakup_values
+    : [];
+  const visibleBreakUpValues = breakUpValues.filter(
+    (item) => Number(item?.value) !== 0
+  );
+  const totalValue = visibleBreakUpValues.filter(isTotalBreakupItem);
+  const restValues = visibleBreakUpValues.filter(
+    (item) => !isTotalBreakupItem(item)
+  );
+
+  return [...restValues, ...totalValue];
+}
+
+function formatOrderBreakupAmount(item, orderData, locale, countryCode) {
+  const { code, symbol } = getOrderCurrency(orderData);
+
+  return priceFormatCurrencySymbol(
+    item?.currency_symbol || symbol,
+    item?.value,
+    formatLocale(locale, countryCode, true),
+    item?.currency_code || code,
+    true
+  );
+}
+
+function getPaymentMethodLabel(paymentInfo, t) {
+  return translateDynamicLabel(
+    paymentInfo?.display_name || paymentInfo?.mop || paymentInfo?.mode || "",
+    t
+  );
+}
+
+function formatOrderAmount(value, orderData, locale, countryCode) {
+  const { code, symbol } = getOrderCurrency(orderData);
+
+  return priceFormatCurrencySymbol(
+    symbol,
+    value,
+    formatLocale(locale, countryCode, true),
+    code,
+    true
+  );
+}
+
+function OrderSplitPaidPriceBreakup({ orderData, locale, countryCode, t }) {
+  const { amountPaid, amountToCollect, payments } =
+    getSplitOrderPriceSummary(orderData);
+  const itemCount = getOrderItemCount(orderData);
+  const breakUpValues = getVisibleOrderBreakupValues(orderData);
+
+  return (
+    <div className={`${styles.splitPaidPriceSummary} fontBody`}>
+      <div className={styles.splitPaidPriceSummaryHeading}>
+        <span>{t("resource.common.price_summary")}</span>
+        <span>{`( ${itemCount} ${
+          itemCount > 1
+            ? t("resource.common.items_caps_plural")
+            : t("resource.common.items_caps_singular")
+        } )`}</span>
+      </div>
+
+      {breakUpValues.map((item) => {
+        const isTotalRow = isTotalBreakupItem(item);
+
+        return (
+          <div
+            className={`${styles.splitPaidPriceSummaryItem} ${
+              isTotalRow ? styles.splitPaidPriceSummaryTotalItem : ""
+            }`}
+            key={item?.key || item?.name || item?.display}
+          >
+            <span>{translateDynamicLabel(item?.display, t)}</span>
+            <span
+              className={
+                Number(item?.value) < 0 ? styles.splitPaidDiscount : ""
+              }
+            >
+              {formatOrderBreakupAmount(item, orderData, locale, countryCode)}
+            </span>
+          </div>
+        );
+      })}
+
+      <div className={styles.splitPaidAsDivider}>
+        <span />
+        <span>Paid as</span>
+        <span />
+      </div>
+
+      {payments.map((paymentInfo, index) => {
+        const methodLabel = getPaymentMethodLabel(paymentInfo, t);
+        const isCollectOnDelivery =
+          isCodPayment(paymentInfo) && isUnpaidPayment(paymentInfo);
+
+        return (
+          <div
+            className={styles.splitPaidPriceSummaryItem}
+            key={`${paymentInfo?.mode || methodLabel}-${index}`}
+          >
+            <span>
+              {`Payment ${index + 1}${methodLabel ? ` (${methodLabel})` : ""}`}
+            </span>
+            <span
+              className={
+                isCollectOnDelivery
+                  ? styles.splitCodCollectionAmount
+                  : styles.splitPaidDiscount
+              }
+            >
+              {formatOrderAmount(
+                isCollectOnDelivery
+                  ? Number(paymentInfo.amount) || 0
+                  : -Math.abs(Number(paymentInfo.amount) || 0),
+                orderData,
+                locale,
+                countryCode
+              )}
+            </span>
+          </div>
+        );
+      })}
+
+      <div className={styles.splitPaidAmountPaidRow}>
+        <span>Amount Paid</span>
+        <span>
+          {formatOrderAmount(amountPaid, orderData, locale, countryCode)}
+        </span>
+      </div>
+
+      {/* {amountToCollect > 0 && (
+        <div className={styles.splitPaidAmountPaidRow}>
+          <span>Amount to be collected (COD)</span>
+          <span>
+            {formatOrderAmount(amountToCollect, orderData, locale, countryCode)}
+          </span>
+        </div>
+      )} */}
+    </div>
+  );
+}
+
+function OrderPriceBreakup({
+  orderData,
+  locale,
+  countryCode,
+  showSplitPaymentBreakup,
+  t,
+}) {
+  if (showSplitPaymentBreakup) {
+    return (
+      <OrderSplitPaidPriceBreakup
+        orderData={orderData}
+        locale={locale}
+        countryCode={countryCode}
+        t={t}
+      />
+    );
+  }
 
   return (
     <>
       <PriceBreakup
         customClassName={styles.customStyles}
         breakUpValues={orderData?.breakup_values}
-        cartItemCount={getItemCount()}
+        cartItemCount={getOrderItemCount(orderData)}
         currencySymbol={orderData?.breakup_values?.[0]?.currency_symbol}
       />
     </>
@@ -446,27 +793,7 @@ function PaymentInfo({ orderData, isLoggedIn, locale, countryCode, t }) {
     return null;
   }
 
-  const paymentInfos = (orderData?.shipments || [])
-    .flatMap((shipment) => shipment?.payment_info || [])
-    .filter(Boolean);
-
-  const paymentModeMap = {};
-
-  paymentInfos.forEach((paymentInfo) => {
-    const modeKey =
-      // eslint-disable-next-line dot-notation
-      paymentInfo?.["mode"] || paymentInfo?.display_name || "OTHER";
-    if (!paymentModeMap[modeKey]) {
-      paymentModeMap[modeKey] = {
-        ...paymentInfo,
-        amount: Number(paymentInfo?.amount) || 0,
-      };
-    } else {
-      paymentModeMap[modeKey].amount += Number(paymentInfo?.amount) || 0;
-    }
-  });
-
-  const mergedPaymentInfos = Object.values(paymentModeMap);
+  const mergedPaymentInfos = getMergedPaymentInfos(orderData);
 
   if (mergedPaymentInfos.length === 0) {
     return null;
@@ -591,7 +918,11 @@ export function Component({
   const { language, countryCode } = useGlobalStore(fpi.getters.i18N_DETAILS);
   const locale = language?.locale;
 
-  const { orderData, isLoggedIn } = customProps;
+  const {
+    orderData,
+    isLoggedIn,
+    showSplitPaymentBreakup = false,
+  } = customProps;
 
   if (!orderData?.order_id) {
     return null;
@@ -601,7 +932,10 @@ export function Component({
   const hasPaymentInfo = blocks.some((b) => b.type === "payment_info");
   const hasDeliveryAddress = blocks.some((b) => b.type === "delivery_address");
   const shouldWrapPaymentAndAddress =
-    hasPaymentInfo && hasDeliveryAddress && isLoggedIn;
+    hasPaymentInfo &&
+    hasDeliveryAddress &&
+    isLoggedIn &&
+    !showSplitPaymentBreakup;
 
   return (
     <>
@@ -636,9 +970,22 @@ export function Component({
             );
 
           case "price_breakup":
-            return <OrderPriceBreakup key={key} orderData={orderData} t={t} />;
+            return (
+              <OrderPriceBreakup
+                key={key}
+                orderData={orderData}
+                locale={locale}
+                countryCode={countryCode}
+                showSplitPaymentBreakup={showSplitPaymentBreakup}
+                t={t}
+              />
+            );
 
           case "payment_info":
+            if (showSplitPaymentBreakup) {
+              return null;
+            }
+
             // If both payment_info and delivery_address exist, wrap them together
             if (shouldWrapPaymentAndAddress) {
               const deliveryBlock = blocks.find(
@@ -698,6 +1045,9 @@ export function Component({
                 />
               </div>
             );
+
+          case "customSection":
+            return <BlockRenderer key={key} block={block} />;
 
           default:
             return null;

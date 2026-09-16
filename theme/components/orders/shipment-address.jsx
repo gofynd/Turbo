@@ -12,7 +12,7 @@ function ShipmentAddress({ address }) {
   return (
     <div className={`${styles.address} ${styles.lightsm}`}>
       <div className={`${styles.title} ${styles.boldsm}`}>
-        {t("resource.common.address.address_caps")}
+        {t("resource.common.address.address")}
       </div>
       <div className={`${styles.lightsm}`}>
         {address?.name} - {address?.phone}

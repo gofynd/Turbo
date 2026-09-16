@@ -82,12 +82,12 @@
   }
 
   .header {
-    font-size: 64px;
-    line-height: 66px;
+    font-size: var(--hero-title-size, 64px);
+    line-height: calc(var(--hero-title-size, 64px) + 2px);
 
     @media @tablet {
-      font-size: 36px;
-      line-height: 38px;
+      font-size: var(--hero-title-size, 36px);
+      line-height: calc(var(--hero-title-size, 36px) + 2px);
       letter-spacing: -0.02em;
     }
   }
@@ -145,6 +145,8 @@
   .description {
     margin-top: 8px;
     opacity: 0.8;
+    font-size: var(--hero-description-size, 14px);
+    line-height: calc(var(--hero-description-size, 14px) + 4px);
   }
 
   .cta_button {
@@ -172,6 +174,18 @@
 .overlayItemsMarquee {
   .description {
     margin-top: 4px;
+  }
+}
+
+.customHeadingWeight {
+  .header {
+    font-weight: var(--hero-title-weight);
+  }
+}
+
+.customHeadingTextTransform {
+  .header {
+    text-transform: var(--hero-title-text-transform);
   }
 }
 

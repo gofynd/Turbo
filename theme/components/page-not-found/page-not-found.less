@@ -20,8 +20,34 @@
       padding: 0;
     }
     gap: 32px;
+    .notFoundIcon {
+      color: @TextBody;
+    }
     .title {
       text-align: center;
+      font-size: var(--section-heading-size, 24px);
+      font-weight: var(--section-heading-weight, 700);
+      text-transform: var(--section-heading-text-transform);
+      line-height: calc(var(--section-heading-size, 24px) + 2px);
+
+      @media @desktop {
+        font-size: var(--section-heading-size, 28px);
+        font-weight: var(--section-heading-weight, 700);
+        text-transform: var(--section-heading-text-transform);
+        line-height: calc(var(--section-heading-size, 28px) + 2px);
+      }
+    }
+    .message {
+      font-size: var(--section-description-size, 14px);
+      line-height: calc(var(--section-description-size, 14px) + 4px);
+
+      @media @desktop {
+        font-size: var(--section-description-size, 16px);
+        line-height: calc(var(--section-description-size, 16px) + 4px);
+      }
+    }
+    .message {
+      color: @TextBody;
     }
     .btnPrimary {
       height: 48px;

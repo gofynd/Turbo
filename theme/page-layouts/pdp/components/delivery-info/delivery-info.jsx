@@ -34,6 +34,8 @@ function DeliveryInfo({
   showLogo = false,
   availableFOCount,
   isCrossBorderOrder = false,
+  onPincodeChange,
+  pincodeShakeTrigger = 0,
 }) {
   const { t } = useGlobalTranslation("translation");
   const { language, countryCode } = useGlobalStore(fpi.getters.i18N_DETAILS);
@@ -74,11 +76,14 @@ function DeliveryInfo({
     setPostCode(pincode);
     setTatMessage("");
     setPincodeErrorMessage("");
+    onPincodeChange?.(pincode);
 
     const isValid = validatePincode(pincode);
     if (isValid === true) {
       setPincodeLoading(true);
       checkPincode(pincode);
+    } else {
+      setPincodeLoading(false);
     }
   }
 
@@ -100,7 +105,12 @@ function DeliveryInfo({
         <h4 className={`${styles.deliveryLabel} b2`}>
           {t("resource.common.address.select_delivery_location")}
         </h4>
-        <div className={styles.delivery}>
+        <div
+          key={pincodeShakeTrigger}
+          className={`${styles.delivery} ${
+            pincodeShakeTrigger ? styles.pincodeShake : ""
+          }`}
+        >
           <input
             autoComplete="off"
             value={postCode}

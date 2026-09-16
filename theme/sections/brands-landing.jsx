@@ -6,9 +6,16 @@ import useBrandListing from "../page-layouts/brands/useBrandListing";
 import CardList from "../components/card-list/card-list";
 import InfiniteLoader from "../components/infinite-loader/infinite-loader";
 import ScrollToTop from "../components/scroll-to-top/scroll-to-top";
-import { getConfigFromProps } from "../helper/utils";
+import {
+  getConfigFromProps,
+  getCustomFontSize,
+  getHeadingTypographyStyles,
+} from "../helper/utils";
 import EmptyState from "../components/empty-state/empty-state";
-import { BrandsGridShimmer, BrandsPageShimmer } from "../components/core/skeletons";
+import {
+  BrandsGridShimmer,
+  BrandsPageShimmer,
+} from "../components/core/skeletons";
 import { BRAND_LISTING } from "../queries/brandsQuery";
 
 export function Component({ props }) {
@@ -22,6 +29,17 @@ export function Component({ props }) {
 
   const { title, description, infinite_scroll, logo_only, back_top, img_fill } =
     pageConfig ?? {};
+
+  const isCustomTypography = props.typography_preset?.value === "custom";
+  const headingFontSize = isCustomTypography
+    ? getCustomFontSize(props.heading_font_size?.value || "32", "heading")
+    : undefined;
+  const descriptionFontSize = isCustomTypography
+    ? getCustomFontSize(
+        props.description_font_size?.value || "12",
+        "description"
+      )
+    : undefined;
 
   const showShimmer = props?.show_shimmer?.value ?? true;
 
@@ -44,8 +62,21 @@ export function Component({ props }) {
     return null;
   }
 
+  const containerStyle = {
+    ...(isCustomTypography &&
+      headingFontSize && { "--section-heading-size": headingFontSize }),
+    ...getHeadingTypographyStyles(props),
+    ...(isCustomTypography &&
+      descriptionFontSize && {
+        "--section-description-size": descriptionFontSize,
+      }),
+  };
+
   return (
-    <div className={`${styles.brands} basePageContainer margin0auto fontBody`}>
+    <div
+      className={`${styles.brands} basePageContainer margin0auto fontBody`}
+      style={Object.keys(containerStyle).length ? containerStyle : undefined}
+    >
       <div className={`${styles.brands__breadcrumbs} captionNormal`}>
         <span>
           <FDKLink to="/">{t("resource.common.breadcrumb.home")}</FDKLink>&nbsp;
@@ -153,6 +184,58 @@ export const settings = {
       default: "",
       label: "t:resource.common.description",
       info: "t:resource.sections.brand_landing.description_info",
+    },
+    {
+      id: "typography_preset",
+      type: "select",
+      default: "default",
+      label: "Typography preset",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "custom", text: "Custom" },
+      ],
+    },
+    {
+      type: "text",
+      id: "heading_font_size",
+      label: "Heading font size (px)",
+      default: "",
+      placeholder: "32",
+      info: "Only applied when preset is Custom.",
+    },
+    {
+      id: "heading_font_weight",
+      type: "select",
+      default: "default",
+      label: "Heading Font Weight",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "400", text: "400 - Regular" },
+        { value: "500", text: "500 - Medium" },
+        { value: "600", text: "600 - Semi Bold" },
+        { value: "700", text: "700 - Bold" },
+        { value: "800", text: "800 - Extra Bold" },
+      ],
+    },
+    {
+      id: "heading_text_transform",
+      type: "select",
+      default: "default",
+      label: "Heading Text Transform",
+      options: [
+        { value: "default", text: "Default" },
+        { value: "uppercase", text: "Uppercase" },
+        { value: "lowercase", text: "Lowercase" },
+        { value: "capitalize", text: "Capitalize" },
+      ],
+    },
+    {
+      type: "text",
+      id: "description_font_size",
+      label: "Description font size (px)",
+      default: "",
+      placeholder: "12",
+      info: "Only applied when preset is Custom.",
     },
   ],
 };

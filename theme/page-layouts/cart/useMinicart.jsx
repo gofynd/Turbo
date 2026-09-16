@@ -189,6 +189,7 @@ import React, {
               isGstInput: cartState.isGstInput,
               showCartDiscountPreview:
                 globalConfig?.show_cart_discount_preview !== false,
+              globalConfig,
             }
           : null,
       [
@@ -230,6 +231,9 @@ import React, {
         cartGst,
         cartState.isGstInput,
         globalConfig?.show_cart_discount_preview,
+        globalConfig?.img_fill,
+        globalConfig?.product_img_width,
+        globalConfig?.product_img_height,
       ]
     );
   

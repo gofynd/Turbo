@@ -762,8 +762,8 @@ export const PAYMENT_AGG = `query AggregatorsConfig {
 }
 `;
 
-export const PAYMENT_OPTIONS = `query PaymentModeRoutes($amount: Float!,$cartId: String!,$checkoutMode: String!,$pincode: String!) {
-  paymentModeRoutes(amount: $amount, cartId: $cartId, checkoutMode: $checkoutMode, pincode: $pincode) {
+export const PAYMENT_OPTIONS = `query PaymentModeRoutes($amount: Float!,$cartId: String!,$checkoutMode: String!,$pincode: String!,$displaySplit: Boolean,$orderId: String) {
+  paymentModeRoutes(amount: $amount, cartId: $cartId, checkoutMode: $checkoutMode, pincode: $pincode, displaySplit: $displaySplit, orderId: $orderId) {
     payment_options {
       payment_flows {
         ajiodhan {
@@ -795,6 +795,19 @@ export const PAYMENT_OPTIONS = `query PaymentModeRoutes($amount: Float!,$cartId:
           data
           payment_flow
           payment_flow_data
+          split_configuration {
+            is_active
+            max_transactions_allowed
+            timeout {
+              unit
+              value
+              timeout_type
+            }
+            min_transaction_limit {
+              value
+              limit_type
+            }
+          }
         }
         jiopay {
           api_link
@@ -900,6 +913,10 @@ export const PAYMENT_OPTIONS = `query PaymentModeRoutes($amount: Float!,$cartId:
       }
         list {
           aggregator_name
+          remaining_splits
+          total_splits
+          is_split_cod_available
+          remaining_amount
           card_brand
           card_brand_image
           card_fingerprint
@@ -1180,8 +1197,8 @@ export const SELECT_PAYMENT_MODE = `mutation SelectPaymentMode( $buyNow: Boolean
   }
 }`;
 
-export const CHECKOUT_CART = `mutation CheckoutCart($cartCheckoutDetailRequestInput: CartCheckoutDetailRequestInput) {
-  checkoutCart(cartCheckoutDetailRequestInput: $cartCheckoutDetailRequestInput)  {
+export const CHECKOUT_CART = `mutation CheckoutCart($buyNow: Boolean, $cartCheckoutDetailRequestInput: CartCheckoutDetailRequestInput, $cartType: String) {
+  checkoutCart(buyNow: $buyNow, cartCheckoutDetailRequestInput: $cartCheckoutDetailRequestInput, cartType: $cartType)  {
     app_intercept_url
     callback_url
     data
@@ -1470,6 +1487,7 @@ export const ORDER_BY_ID = `query Order($orderId: String!) {
       name
       value
     }
+    meta
     order_created_time
     order_created_ts
     order_id

@@ -13,6 +13,7 @@ function StoreLocatorWithMap({
   handleCityChange,
   sectionTitle,
   description,
+  typographyStyle,
   restStoreLocatorProps,
 }) {
   const { isLoaded: isMapLoaded, loadError } = useJsApiLoader({
@@ -26,7 +27,7 @@ function StoreLocatorWithMap({
     return <StoreLocatorShimmer view="list" />;
   }
 
-  return (
+  const storeLocator = (
     <StoreLocator
       mapApiKey={mapApiKey}
       {...restStoreLocatorProps}
@@ -38,6 +39,12 @@ function StoreLocatorWithMap({
       cityOptions={cityOptionsProp.length > 0 ? cityOptionsProp : cityOptions}
     />
   );
+
+  return typographyStyle ? (
+    <div style={typographyStyle}>{storeLocator}</div>
+  ) : (
+    storeLocator
+  );
 }
 
 // Component without Google Maps (when API key is not configured)
@@ -47,9 +54,10 @@ function StoreLocatorWithoutMap({
   handleCityChange,
   sectionTitle,
   description,
+  typographyStyle,
   restStoreLocatorProps,
 }) {
-  return (
+  const storeLocator = (
     <StoreLocator
       mapApiKey=""
       {...restStoreLocatorProps}
@@ -61,6 +69,12 @@ function StoreLocatorWithoutMap({
       cityOptions={cityOptionsProp.length > 0 ? cityOptionsProp : cityOptions}
     />
   );
+
+  return typographyStyle ? (
+    <div style={typographyStyle}>{storeLocator}</div>
+  ) : (
+    storeLocator
+  );
 }
 
 function StoreLocatorPage({
@@ -69,6 +83,7 @@ function StoreLocatorPage({
   cityOptions: cityOptionsProp = [],
   section_title: sectionTitle = "Find a Store Near You",
   description = "Locate your nearest store for in-store shopping & pickup.",
+  typographyStyle,
 }) {
   const storeLocatorProps = useStoreLocator({ fpi, stores });
   const { mapApiKey, cityOptions, handleCityChange, ...restStoreLocatorProps } =
@@ -85,6 +100,7 @@ function StoreLocatorPage({
         handleCityChange={handleCityChange}
         sectionTitle={sectionTitle}
         description={description}
+        typographyStyle={typographyStyle}
         restStoreLocatorProps={restStoreLocatorProps}
       />
     );
@@ -97,6 +113,7 @@ function StoreLocatorPage({
       handleCityChange={handleCityChange}
       sectionTitle={sectionTitle}
       description={description}
+      typographyStyle={typographyStyle}
       restStoreLocatorProps={restStoreLocatorProps}
     />
   );

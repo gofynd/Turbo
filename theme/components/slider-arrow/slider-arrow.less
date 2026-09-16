@@ -7,6 +7,9 @@
   border-radius: 50%;
   border: 1px solid var(--dividerStokes, #d4d1d1);
   background: transparent;
+  // Explicit color so the currentColor SVG icon never falls back to the
+  // iOS Safari default control/link tint (system blue) on iPhone/iPad.
+  color: var(--textHeading, #211f1f);
   // background: var(--themeAccentL5, #fff);
   // box-shadow: 0 4px 16px 0 var(--dividerStokes, #d4d1d1);
   display: flex;
