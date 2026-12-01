@@ -29,6 +29,9 @@ import styles from "./styles/header.less";
 import fallbackLogo from "../../assets/images/logo-header.png";
 import { useAccounts } from "../../helper/hooks";
 import useHyperlocal from "./location-modal/useHyperlocal";
+import { getLocationContext } from "./location-modal/delivery-location";
+import { readDeliveryAddress } from "../../helper/delivery-address-selection";
+import { useAutoDetectLocation } from "./location-modal/useAutoDetectLocation";
 import CartIcon from "../../assets/images/single-row-cart.svg";
 import AngleDownIcon from "../../assets/images/header-angle-down.svg";
 import BackArrow from "../../assets/images/back.svg";
@@ -57,9 +60,11 @@ function Header({ fpi }) {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const CART_ITEMS = useGlobalStore(fpi?.getters?.CART);
-  const { headerHeight = 0, currentStep = null } = useGlobalStore(
-    fpi.getters.CUSTOM_VALUE
-  );
+  const {
+    headerHeight = 0,
+    currentStep = null,
+    openHeaderSearch,
+  } = useGlobalStore(fpi.getters.CUSTOM_VALUE);
 
   const {
     globalConfig,
@@ -73,6 +78,7 @@ function Header({ fpi }) {
   // Destructure values used from globalConfig (with safe defaults)
   const {
     sticky_header = true,
+    sticky_mobile_header_search = false,
     transparent_header = false,
     header_border = false,
     header_layout = "layout_1",
@@ -83,6 +89,7 @@ function Header({ fpi }) {
     button_options = "all",
     show_quantity_control = false,
     show_mobile_icons = false,
+    show_mobile_back_button = false,
   } = globalConfig || {};
 
   const isMiniCartEnabled = globalConfig?.enable_minicart;
@@ -96,11 +103,67 @@ function Header({ fpi }) {
   const shouldHide = location.pathname.startsWith("/payment/link/");
   const hideNavList =
     location.pathname.startsWith("/cart/") && show_secondary_header_on_checkout;
+  const isStickyMobileSearchPage =
+    /^\/(?:products\/?|collections(?:\/.*)?|collection\/[^/]+\/?|brands(?:\/.*)?|categories(?:\/.*)?)?$/.test(
+      location.pathname
+    );
+  const enableStickyMobileSearch =
+    sticky_mobile_header_search && !hideNavList && isStickyMobileSearchPage;
   const { activeLocale } = useLocale();
   const i18N_DETAILS = useGlobalStore(fpi.getters.i18N_DETAILS);
   const { supportedLanguages } = useGlobalStore(fpi.getters.CUSTOM_VALUE) || {};
   const [languageIscCode, setLanguageIscCode] = useState([]);
   const [scrolled, setScrolled] = useState(false);
+  const [isMobileSearchVisible, setIsMobileSearchVisible] = useState(true);
+  const mobileSearchOpenedFromFooter = useRef(false);
+  const mobileSearchRef = useRef(null);
+  const mobileSearchHeight = useRef(0);
+
+  useEffect(() => {
+    if (!enableStickyMobileSearch) return;
+    mobileSearchOpenedFromFooter.current = false;
+    const updateSearchVisibility = () => {
+      // Opening the keyboard or resizing the header can emit scroll events.
+      // Keep a footer-opened search visible until the user scrolls the page.
+      if (!mobileSearchOpenedFromFooter.current) {
+        const searchHeight =
+          mobileSearchRef.current?.getBoundingClientRect().height;
+        if (searchHeight > 0)
+          mobileSearchHeight.current = Math.ceil(searchHeight);
+        const scrollY = Math.max(0, window.scrollY);
+        setIsMobileSearchVisible(
+          (visible) =>
+            scrollY <= (visible ? mobileSearchHeight.current + 10 : 10)
+        );
+      }
+    };
+    const handlePageScrollGesture = (event) => {
+      if (event.target?.closest?.("[data-mobile-header-search]")) return;
+      mobileSearchOpenedFromFooter.current = false;
+    };
+    updateSearchVisibility();
+    window.addEventListener("scroll", updateSearchVisibility, {
+      passive: true,
+    });
+    window.addEventListener("touchmove", handlePageScrollGesture, {
+      passive: true,
+    });
+    window.addEventListener("wheel", handlePageScrollGesture, {
+      passive: true,
+    });
+    return () => {
+      window.removeEventListener("scroll", updateSearchVisibility);
+      window.removeEventListener("touchmove", handlePageScrollGesture);
+      window.removeEventListener("wheel", handlePageScrollGesture);
+    };
+  }, [enableStickyMobileSearch, location.pathname]);
+
+  useEffect(() => {
+    if (enableStickyMobileSearch && openHeaderSearch) {
+      mobileSearchOpenedFromFooter.current = true;
+      setIsMobileSearchVisible(true);
+    }
+  }, [enableStickyMobileSearch, openHeaderSearch]);
   const [enableTransition, setEnableTransition] = useState(false);
   const isHeaderHiddenForShipmentReattempt =
     /^\/reattempt\/shipment\/[^/]+$/.test(location.pathname);
@@ -125,6 +188,33 @@ function Header({ fpi }) {
   const sectionsReady = Array.isArray(sections) && sections.length > 0;
 
   const isHomePage = location.pathname === "/";
+  const normalizedPath = location.pathname.replace(/\/+$/, "") || "/";
+  const isMobileHomePage =
+    normalizedPath === "/" ||
+    (isLocalePresent(activeLocale, supportedLanguages?.items || []) &&
+      normalizedPath === `/${activeLocale}`);
+  const showMobileBackButton =
+    show_mobile_back_button && show_mobile_icons && !isMobileHomePage;
+
+  const handleMobileBack = () => {
+    // Checkout steps share a URL and must not depend on browser history.
+    if (normalizedPath.endsWith("/cart/checkout")) {
+      if (currentStep > 0) {
+        fpi.custom.setValue("currentStep", currentStep - 1);
+      } else if (currentStep === 0) {
+        fpi.custom.setValue("currentStep", null);
+        navigate("/cart/bag");
+      }
+      return;
+    }
+
+    // Include browser history from before entering the storefront, too.
+    if (isRunningOnClient() && window.history.length > 1) {
+      window.history.back();
+    } else {
+      navigate("/");
+    }
+  };
 
   const isValidSection = useMemo(() => {
     if (!sectionsReady) return false;
@@ -279,6 +369,10 @@ function Header({ fpi }) {
     const header = document?.querySelector(".fdk-theme-header");
     if (!header) return;
 
+    header.dataset.stickyMobileSearch = String(
+      enableStickyMobileSearch && !isHeaderHidden
+    );
+
     if (shouldBeTransparent && sticky_header) {
       header.style.position = "fixed";
       header.style.width = "100%";
@@ -287,7 +381,15 @@ function Header({ fpi }) {
     } else {
       header.style.position = "unset";
     }
-  }, [sticky_header, shouldBeTransparent]);
+    return () => {
+      delete header.dataset.stickyMobileSearch;
+    };
+  }, [
+    sticky_header,
+    shouldBeTransparent,
+    enableStickyMobileSearch,
+    isHeaderHidden,
+  ]);
 
   useEffect(() => {
     setEnableTransition(true);
@@ -352,11 +454,22 @@ function Header({ fpi }) {
     isLoading,
     isServiceabilityModalOpen,
     selectedAddress,
+    countryDetails,
     deliveryAddress,
     openServiceabilityModal,
     closeServiceabilityModal,
+    dismissServiceabilityModal,
     handleLocationUpdate,
+    updatedSelectedAddress,
   } = useHyperlocal(fpi, "header");
+  const { isDetecting } = useAutoDetectLocation({
+    fpi,
+    globalConfig,
+    isLoading,
+    updatedSelectedAddress,
+  });
+  const openHeaderLocation = () =>
+    openServiceabilityModal({ source: "header" });
 
   const query = new URLSearchParams(useLocation().search);
   const checkoutId = query.get("id");
@@ -366,13 +479,13 @@ function Header({ fpi }) {
   useEffect(() => {
     const isCheckoutPage = location.pathname.includes("/cart/checkout");
     if (isCheckoutPage && isServiceabilityModalOpen) {
-      closeServiceabilityModal();
+      closeServiceabilityModal({ forCheckout: true });
     }
   }, [location.pathname, isServiceabilityModalOpen, closeServiceabilityModal]);
 
   useEffect(() => {
     // Wait for address loading to complete before checking
-    if (isLoading) {
+    if (isLoading || isDetecting) {
       return;
     }
 
@@ -406,7 +519,7 @@ function Header({ fpi }) {
     if (isCheckoutPage) {
       // Also close modal if it's already open (shouldn't happen, but safety check)
       if (isServiceabilityModalOpen) {
-        closeServiceabilityModal();
+        closeServiceabilityModal({ forCheckout: true });
       }
       return;
     }
@@ -421,11 +534,32 @@ function Header({ fpi }) {
     // 1. null/undefined - no selection
     // 2. Object with id - full address selected
     // 3. Object without id but with area_code/pincode - pincode-only selected (valid selection)
+    // Hydration/GPS can publish after this render but before its effects.
+    // Read the live selection so that an older render cannot open the prompt.
+    const live = fpi.getters.CUSTOM_VALUE?.(fpi.store?.getState?.()) || {};
+    const currentAddress = readDeliveryAddress(fpi, selectedAddress);
+    const currentCountry = live.countryDetails || countryDetails;
     const hasAnySelection =
-      selectedAddress &&
-      (selectedAddress.id ||
-        selectedAddress.area_code ||
-        selectedAddress.pincode);
+      currentAddress &&
+      (currentAddress.id ||
+        currentAddress.area_code ||
+        currentAddress.pincode ||
+        getLocationContext(currentAddress, currentCountry));
+    if (
+      hasAnySelection &&
+      live.isServiceabilityModalOpen &&
+      live.serviceabilityModalSource === "mandatory"
+    ) {
+      closeServiceabilityModal();
+      return;
+    }
+    // A persisted map location is already selected. Wait for its country
+    // schema before deciding whether it needs manual replacement.
+    if (
+      currentAddress &&
+      !currentCountry?.fields?.serviceability_fields?.length
+    )
+      return;
 
     // Only open modal if:
     // 1. Serviceability is mandatory
@@ -434,6 +568,7 @@ function Header({ fpi }) {
     // 4. Not on checkout page (checkout has its own address selection)
     // 5. Not on cart page (cart has its own address selection UI)
     // 6. Modal is not already open
+    // A previous optional dismissal must not suppress mandatory selection.
     if (
       isServiceabilityMandatory &&
       !hasAnySelection &&
@@ -442,11 +577,14 @@ function Header({ fpi }) {
       !isCartPage &&
       !isServiceabilityModalOpen
     ) {
-      openServiceabilityModal();
+      openServiceabilityModal({ source: "mandatory" });
     }
   }, [
     isLoading,
+    isDetecting,
     selectedAddress,
+    countryDetails,
+    fpi,
     isServiceabilityMandatory,
     location.pathname,
     isServiceabilityModalOpen,
@@ -462,7 +600,7 @@ function Header({ fpi }) {
     <>
       {!isHeaderHidden && (
         <div
-          className={`${styles.ctHeaderWrapper} fontBody ${isListingPage ? styles.listing : ""} ${
+          className={`${styles.ctHeaderWrapper} ${enableStickyMobileSearch ? styles.stickyMobileHeader : ""} fontBody ${isListingPage ? styles.listing : ""} ${
             shouldBeTransparent && !sticky_header
               ? styles.transparentHeader
               : ""
@@ -501,12 +639,12 @@ function Header({ fpi }) {
                   navigation={HeaderNavigation}
                   wishlistCount={wishlistCount}
                   fpi={fpi}
-                  isPromiseLoading={isLoading}
+                  isPromiseLoading={isLoading || isDetecting}
                   languageIscCode={languageIscCode}
                   isServiceability={isHeaderServiceability}
                   deliveryAddress={deliveryAddress}
                   deliveryPromise={deliveryPromise}
-                  onServiceabilityClick={openServiceabilityModal}
+                  onServiceabilityClick={openHeaderLocation}
                   hideNavList={hideNavList}
                   openMiniCart={openMiniCart}
                   isMiniCartEnabled={isMiniCartEnabled}
@@ -536,6 +674,7 @@ function Header({ fpi }) {
                       maxMenuLenght={12}
                       reset
                       isSidebarNav
+                      onBack={showMobileBackButton ? handleMobileBack : undefined}
                       LoggedIn={loggedIn}
                       navigationList={HeaderNavigation}
                       appInfo={appInfo}
@@ -602,7 +741,7 @@ function Header({ fpi }) {
                   {!hideNavList && (
                     <div className={styles.right}>
                       <div
-                        className={`${styles.icon} ${styles["right__icons--search"]}`}
+                        className={`${styles.icon} ${styles["right__icons--search"]} ${enableStickyMobileSearch ? styles.hideMobileSearch : ""}`}
                       >
                         <Search
                           globalConfig={globalConfig}
@@ -645,9 +784,9 @@ function Header({ fpi }) {
                 {isHeaderServiceability && !hideNavList && (
                   <button
                     className={styles.mobileBottom}
-                    onClick={openServiceabilityModal}
+                    onClick={openHeaderLocation}
                   >
-                    {isLoading ? (
+                    {isLoading || isDetecting ? (
                       <Shimmer width="100%" height="16px" />
                     ) : (
                       <>
@@ -681,12 +820,33 @@ function Header({ fpi }) {
           </header>
         </div>
       )}
+      {!isHeaderHidden &&
+        enableStickyMobileSearch &&
+        isMobileSearchVisible && (
+          <div
+            className={`${styles.stickyMobileSearch} fontBody`}
+            data-mobile-header-search
+            ref={mobileSearchRef}
+          >
+            <Search
+              globalConfig={globalConfig}
+              fpi={fpi}
+              alwaysOnSearch
+              stickyMobileSearch
+              showCloseButton={false}
+            />
+          </div>
+        )}
       {isServiceabilityModalOpen && !hideNavList && (
         <Suspense fallback={<div />}>
           <LocationModal
             fpi={fpi}
             isOpen={isServiceabilityModalOpen}
-            onClose={closeServiceabilityModal}
+            onClose={
+              isServiceabilityMandatory
+                ? closeServiceabilityModal
+                : dismissServiceabilityModal
+            }
             onConfirm={handleLocationUpdate}
           />
         </Suspense>

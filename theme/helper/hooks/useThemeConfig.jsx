@@ -1,4 +1,5 @@
 import { useGlobalStore } from "fdk-core/utils";
+import { getRuntimeGlobalConfig } from "../theme";
 
 export const useThemeConfig = ({ fpi, page = "" }) => {
   // Handle case when fpi or fpi.getters is undefined
@@ -11,12 +12,16 @@ export const useThemeConfig = ({ fpi, page = "" }) => {
     };
   }
 
-  const { app_features } = useGlobalStore(fpi.getters.CONFIGURATION);
+  const { app_features } = useGlobalStore(fpi.getters.CONFIGURATION) || {};
   const THEME = useGlobalStore(fpi.getters.THEME);
-  const mode = THEME?.config?.list.find(
-    (f) => f.name === THEME?.config?.current
-  );
-  const globalConfig = mode?.global_config?.custom?.props;
+  const current = THEME?.config?.current;
+  const liveMode = THEME?.config?.current_list || THEME?.current_list;
+  const mode =
+    THEME?.config?.list?.find((f) => f.name === current) ||
+    (!liveMode?.name || !current || liveMode.name === current
+      ? liveMode
+      : undefined);
+  const globalConfig = getRuntimeGlobalConfig(THEME);
   const { general_setting, advance_setting } =
     mode?.global_config?.static?.props?.palette || {};
 

@@ -153,6 +153,20 @@
         }
         .prodImg {
           flex: 0 0 110px;
+
+          picture {
+            display: block;
+            position: relative;
+            aspect-ratio: var(--aspect-ratio-desktop, 0.8);
+            overflow: hidden;
+          }
+
+          img {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+          }
         }
         .prodItemData {
           margin-inline-start: 14px;

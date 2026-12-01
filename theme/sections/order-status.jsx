@@ -331,7 +331,10 @@ function ProductItem({
   return (
     <FDKLink to={orderLink}>
       <div className={styles.shipmentProdItem}>
-        <div className={styles.prodImg} style={imageRadiusStyle}>
+        <div
+          className={styles.prodImg}
+          style={imageRadiusStyle}
+        >
           <BagImage
             bag={product}
             isBundle={isBundleItem}

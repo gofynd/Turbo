@@ -153,7 +153,16 @@ function Footer({ fpi }) {
     ...getArtWork(),
     ...(isMobile && isPDP ? { paddingBottom: "74px" } : {}),
   };
-  const openInNewTab = globalConfig?.footer_social_open_same_tab;
+  // "inherit" (default, also any unset/unknown value) keeps the legacy coupling where
+  // footer_social_open_same_tab opens footer nav links in a new tab and external
+  // sub-links always open in a new tab.
+  const footerNavLinkTarget = globalConfig?.footer_nav_link_target;
+  const isExplicitNavTarget =
+    footerNavLinkTarget === "same_tab" || footerNavLinkTarget === "new_tab";
+  const openInNewTab = isExplicitNavTarget
+    ? footerNavLinkTarget === "new_tab"
+    : !!globalConfig?.footer_social_open_same_tab;
+  const openExternalSubNavInNewTab = isExplicitNavTarget ? openInNewTab : true;
 
   const isFooterHidden = useMemo(() => {
     const regex =
@@ -237,8 +246,12 @@ function Footer({ fpi }) {
                       className={`${styles.linkBlock} ${collapsible_footer_menu ? styles.collapsible : ""}`}
                       key={index}
                       onClick={(e) => {
-                        e.preventDefault();
                         e.stopPropagation();
+                        // Let heading links navigate; preventDefault here would cancel
+                        // target="_blank" and external links, which the router doesn't handle.
+                        if (!e.target.closest?.("a")) {
+                          e.preventDefault();
+                        }
                         toggleKey(index, index);
                       }}
                     >
@@ -297,8 +310,10 @@ function Footer({ fpi }) {
                               {subItem?.action?.page?.type === "external" ? (
                                 <a
                                   href={subItem?.action?.page?.query?.url[0]}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                                  {...(openExternalSubNavInNewTab && {
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                  })}
                                 >
                                   {subItem.display}
                                 </a>

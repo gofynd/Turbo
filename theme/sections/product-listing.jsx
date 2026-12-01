@@ -3,7 +3,11 @@ import { useFPI } from "fdk-core/utils";
 import ProductListing from "@gofynd/theme-template/pages/product-listing/product-listing";
 import "@gofynd/theme-template/pages/product-listing/index.css";
 import useProductListing from "../page-layouts/plp/useProductListing";
-import { isRunningOnClient } from "../helper/utils";
+import {
+  isRunningOnClient,
+  getAlgoliaLocationDetail,
+  getSelectedPincode,
+} from "../helper/utils";
 import { PLPShimmer } from "../components/core/skeletons";
 import { PLP_PRODUCTS, BRAND_META, CATEGORY_META } from "../queries/plpQuery";
 
@@ -526,7 +530,17 @@ Component.serverFetch = async ({ fpi, router, props }) => {
       url.searchParams.append("q", payload?.search);
     }
 
-    return fetch(url)
+    const pincode = getSelectedPincode(fpi);
+    const headers = pincode
+      ? {
+          "x-location-detail": getAlgoliaLocationDetail({
+            countryCode: fpi.getters?.i18N_DETAILS?.(fpiState)?.countryCode,
+            pincode,
+          }),
+        }
+      : {};
+
+    return fetch(url, { headers })
       .then((response) => response.json())
       .then((data) => {
         const productDataNormalization = data.items?.map((item) => ({

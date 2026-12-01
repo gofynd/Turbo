@@ -7,7 +7,14 @@ import {
 } from "../../queries/sharedCartQuery";
 import { CART_ITEMS_COUNT } from "../../queries/wishlistQuery";
 import { useNavigate, useGlobalTranslation } from "fdk-core/utils";
-import { isRunningOnClient } from "../../helper/utils";
+import {
+  isRunningOnClient,
+  withCartQuantityLock,
+  readCurrentCart,
+  getCartQuantity,
+  MAX_CART_QUANTITY,
+  CART_QUANTITY_MESSAGE,
+} from "../../helper/utils";
 
 // Module-level cache to prevent duplicate API calls
 let sharedCartCache = null;
@@ -137,8 +144,22 @@ const useSharedCart = (fpi) => {
     try {
       const payload = { action, token: token?.current?.toString() };
 
-      fpi
-        .executeGQL(UPDATE_CART_WITH_SHARED_ITEMS, payload)
+      withCartQuantityLock(fpi, async () => {
+        const response = await fpi.executeGQL(
+          SHARED_CART_DETAILS,
+          { token: payload.token },
+          { skipCache: true }
+        );
+        const incomingCart = response?.data?.sharedCartDetails?.cart;
+        if (response?.errors?.length || !Array.isArray(incomingCart?.items)) {
+          throw new Error("Unable to validate your cart. Please try again.");
+        }
+        const currentCart = action === "replace" ? { items: [] } : await readCurrentCart(fpi);
+        if (getCartQuantity(currentCart) + getCartQuantity(incomingCart) > MAX_CART_QUANTITY) {
+          throw new Error(CART_QUANTITY_MESSAGE);
+        }
+        return fpi.executeGQL(UPDATE_CART_WITH_SHARED_ITEMS, payload, { skipCache: true });
+      })
         .then((res) => {
           if (res?.errors) {
             showSnackbar(

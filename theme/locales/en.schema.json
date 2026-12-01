@@ -159,6 +159,8 @@
         "layout": "Layout",
         "single_row_navigation": "Single Row Navigation",
         "double_row_navigation": "Double Row Navigation",
+        "sticky_mobile_header_search": "Sticky Mobile Header Search",
+        "sticky_mobile_header_search_info": "Show search below the mobile header only on Home, Product Listing (PLP), Collections, Brands, and Categories pages. The search bar is visible at the top of the page and hides on scroll. Tap the mobile footer search icon to show it again on these pages. Takes priority over Always-on Search on mobile on these pages.",
         "always_on_search": "Always on Search",
         "one_click_search_info": "It provides one click search in header, this option will only be functional with a \"Double Row Navigation\" Layout configuration",
         "desktop_logo_menu_alignment": "Desktop Logo & Menu Alignment",
@@ -228,6 +230,11 @@
         "social_media_text_info": "Show Label text for social media",
         "open_same_tab": "Open social links in same tab",
         "open_same_tab_info": "Check this to open social media links in the same tab instead of a new one",
+        "footer_nav_link_target": "Open footer navigation links in",
+        "footer_nav_link_target_info": "Choose where footer menu links open. \"Follow social links setting\" keeps the earlier behaviour: footer links open in a new tab when \"Open social links in same tab\" is checked.",
+        "footer_nav_link_target_inherit": "Follow social links setting",
+        "footer_nav_link_target_same_tab": "Same tab",
+        "footer_nav_link_target_new_tab": "New tab",
         "footer_logo_max_height_mobile": "Footer Logo Max Height (Mobile)",
         "footer_logo_max_height_desktop": "Footer Logo Max Height (Desktop)",
         "show_footer_logo": "Show Footer Logo",
@@ -322,7 +329,21 @@
       },
       "mobile_configuration": {
         "show_mobile_icons": "Show Mobile Icons",
-        "show_mobile_icons_info": "Enable to show icons in the mobile"
+        "show_mobile_icons_info": "Enable to show icons in the mobile",
+        "show_mobile_back_button": "Show Mobile Back Button",
+        "show_mobile_back_button_info": "Shows a back button instead of the menu icon on mobile, except on the homepage. Turn on “Show Mobile Icons” to use this feature.",
+        "icon_info": "Leave empty to use the default icon.",
+        "route_info": "Use the link picker to select a page or add a Custom URL. Leave empty to keep the default destination.",
+        "home_icon": "Footer item 1 icon",
+        "home_route": "Footer item 1 Redirect Link",
+        "search_icon": "Footer item 2 icon",
+        "search_route": "Footer item 2 Redirect Link",
+        "wishlist_icon": "Footer item 3 icon",
+        "wishlist_route": "Footer item 3 Redirect Link",
+        "cart_icon": "Footer item 4 icon",
+        "cart_route": "Footer item 4 Redirect Link",
+        "account_icon": "Footer item 5 icon",
+        "account_route": "Footer item 5 Redirect Link"
       }
     },
     "sections": {

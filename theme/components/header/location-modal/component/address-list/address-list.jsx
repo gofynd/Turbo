@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useCallback } from "react";
 import styles from "./address-list.less";
 import { useGlobalStore } from "fdk-core/utils";
 import ListRenderer from "../list-renderer/list-renderer";
-import { ADDRESS_LIST } from "../../../../../queries/addressQuery";
+import { loadCustomerDeliveryAddresses } from "../../../../../helper/hooks/useDeliveryAddressOwnership";
 import { getAddressStr } from "../../../../../helper/utils";
 import HomeIcon from "../../../../../assets/images/home-type.svg";
 import WorkIcon from "../../../../../assets/images/office-type.svg";
@@ -18,6 +18,7 @@ function AddressList({
   countryCode = null,
 }) {
   const isLoggedIn = useGlobalStore(fpi.getters.LOGGED_IN);
+  const user = useGlobalStore(fpi.getters.USER_DATA);
   const { address } = useGlobalStore(fpi.getters.ADDRESS);
 
   const formatttedAddress = useMemo(() => {
@@ -88,10 +89,12 @@ function AddressList({
   }, []);
 
   useEffect(() => {
-    if (isLoggedIn && !address) {
-      fpi.executeGQL(ADDRESS_LIST);
+    if (isLoggedIn && user?.user_id && !Array.isArray(address)) {
+      loadCustomerDeliveryAddresses(fpi, { reuseVerified: true }).catch(
+        () => {}
+      );
     }
-  }, [isLoggedIn]);
+  }, [fpi, isLoggedIn, user?.user_id, address]);
 
   useEffect(() => {
     onListUpdate(filteredAddress);

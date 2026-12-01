@@ -68,6 +68,16 @@
   color: @ButtonLink;
 }
 .shipmentWrapper {
+  .splitPaymentActions {
+    margin-inline-start: auto;
+    padding-inline-start: 16px;
+
+    @media @mobile {
+      margin-top: 12px;
+      padding-inline-start: 0;
+    }
+  }
+
   .orderIdWrapper {
     display: flex;
     align-items: center;
@@ -115,11 +125,21 @@
     flex-direction: row;
     align-items: center;
     gap: 16px;
-    padding: 20px 0px 8px 0px;
+    padding: 20px 0px 16px 0px;
 
     @media @tablet {
       padding: 16px 16px 0 16px;
       gap: 8px;
+    }
+
+    // Stretch the row so "Select all" can sit in the right corner
+    &.withSelectAll {
+      flex: 1;
+    }
+
+    // Let "Select all" drop below the shipment id on narrow screens
+    @media @mobile {
+      flex-wrap: wrap;
     }
 
     .title {
@@ -131,10 +151,48 @@
       @media @mobile {
         font-size: 14px;
         line-height: 140%;
+        flex: 1 0 auto;
+      }
+    }
+
+    .headerStatus {
+      margin-inline-start: auto; // pin to the right corner, also when wrapped
+      padding: 4px 12px;
+      display: flex;
+      align-items: center;
+      font-weight: 500;
+      font-size: 12px;
+      line-height: 140%;
+      border-radius: 4px;
+      color: @SuccessText;
+      background: @SuccessBackground;
+      white-space: nowrap;
+
+      @media @mobile {
+        padding: 4px;
+        font-size: 10px;
       }
     }
   }
   .reattemptButtonCont {
+    .selectAll {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      color: @TextHeading;
+      white-space: nowrap;
+
+      input {
+        width: 18px;
+        height: 18px;
+        margin: 0;
+        cursor: pointer;
+        accent-color: @ButtonPrimary;
+      }
+    }
+
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -984,6 +1042,10 @@
       gap: 12px;
       padding: 0 16px;
     }
+   
+    @media @mobile {
+      margin-top: 16px;
+    }
 
     button[disabled] {
       opacity: 0.5;
@@ -1233,5 +1295,26 @@
   padding: 24px 16px;
   @media @mobile, @tablet {
     padding: 16px;
+  }
+}
+
+// Match the theme buttons only in the Order Details cancellation dialog.
+.cancelPaymentModal {
+  [aria-labelledby="cancel-order-modal-title"] > div:last-child > button {
+    border-color: @ButtonPrimary;
+
+    &:first-child {
+      background: @ButtonSecondary;
+      color: @ButtonPrimary;
+    }
+
+    &:last-child {
+      background: @ButtonPrimary;
+      color: @ButtonSecondary;
+    }
+
+    &:focus-visible {
+      outline-color: @ButtonPrimary;
+    }
   }
 }

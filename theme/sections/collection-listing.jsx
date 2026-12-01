@@ -5,7 +5,12 @@ import ProductListing from "@gofynd/theme-template/pages/product-listing/product
 import "@gofynd/theme-template/pages/product-listing/index.css";
 import useCollectionListing from "../page-layouts/collection-listing/useCollectionListing";
 import { getHelmet } from "../providers/global-provider";
-import { isRunningOnClient, sanitizeHTMLTag } from "../helper/utils";
+import {
+  isRunningOnClient,
+  sanitizeHTMLTag,
+  getAlgoliaLocationDetail,
+  getSelectedPincode,
+} from "../helper/utils";
 import { PLPShimmer } from "../components/core/skeletons";
 import EmptyState from "../components/empty-state/empty-state";
 import {
@@ -567,7 +572,17 @@ Component.serverFetch = async ({ fpi, router, props }) => {
           fpi.custom.setValue("customCollection", res?.data?.collection);
         });
 
-      return fetch(url)
+      const pincode = getSelectedPincode(fpi);
+      const headers = pincode
+        ? {
+            "x-location-detail": getAlgoliaLocationDetail({
+              countryCode: fpi.getters?.i18N_DETAILS?.(fpiState)?.countryCode,
+              pincode,
+            }),
+          }
+        : {};
+
+      return fetch(url, { headers })
         .then((response) => response.json())
         .then((data) => {
           const productDataNormalization = data.items?.map((item) => ({

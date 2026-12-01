@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { prefetchCache } from "../prefetch-cache";
+import { withRequestContext } from "../request-context";
 import { COLLECTION_WITH_ITEMS } from "../../queries/collectionsQuery";
 
 const usePrefetchCollectionOnHover = ({ fpi, globalConfig }) => {
@@ -22,7 +23,8 @@ const usePrefetchCollectionOnHover = ({ fpi, globalConfig }) => {
       // renders the wrong products. Skip when there are any params.
       if (link.search) return;
 
-      const CACHE_KEY = `collection-${slug}`;
+      // Scoped to currency/country/location so a later switch can't reuse it.
+      const CACHE_KEY = withRequestContext(`collection-${slug}`);
       if (prefetchCache.has(CACHE_KEY)) return;   // already cached
       if (prefetchCache.hasPending(CACHE_KEY)) return; // request already in flight
 

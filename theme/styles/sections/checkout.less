@@ -95,3 +95,56 @@
     display: none;
   }
 }
+
+// Shown when checkout totals could not be loaded; Retry re-runs the load.
+.checkoutLoadErrorBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px;
+  border: 1px solid var(--dividerStokes, #d4d1d1);
+  border-left: 4px solid var(--errorText, #ff3333);
+  border-radius: 8px;
+  background-color: var(--bgColor, #ffffff);
+
+  @media @mobile {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px;
+    border-radius: 0;
+  }
+}
+
+.checkoutLoadErrorMessage {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 140%;
+  color: var(--textHeading, #26201a);
+}
+
+.checkoutLoadErrorRetry {
+  flex-shrink: 0;
+  min-width: 120px;
+  padding: 10px 20px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 140%;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--buttonPrimary);
+  border-radius: 5px;
+  background-color: var(--buttonPrimary);
+  color: var(--buttonSecondary, #ffffff);
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.25);
+  }
+
+  @media @mobile {
+    width: 100%;
+  }
+}

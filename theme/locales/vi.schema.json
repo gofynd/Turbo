@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Chiều cao tối đa của Logo chân trang (Di động)",
         "footer_logo_max_height_desktop": "Chiều cao tối đa của Logo chân trang (Máy tính để bàn)",
         "open_same_tab": "Mở các liên kết xã hội trong cùng một tab",
-        "open_same_tab_info": "Kiểm tra điều này để mở các liên kết truyền thông xã hội trong cùng một tab thay vì một cái mới"
+        "open_same_tab_info": "Kiểm tra điều này để mở các liên kết truyền thông xã hội trong cùng một tab thay vì một cái mới",
+        "footer_nav_link_target": "Mở liên kết điều hướng chân trang trong",
+        "footer_nav_link_target_info": "Chọn nơi mở các liên kết menu chân trang. \"Theo cài đặt liên kết mạng xã hội\" giữ nguyên hành vi trước đây: liên kết chân trang mở trong tab mới khi \"Mở các liên kết xã hội trong cùng một tab\" được chọn.",
+        "footer_nav_link_target_inherit": "Theo cài đặt liên kết mạng xã hội",
+        "footer_nav_link_target_same_tab": "Cùng tab",
+        "footer_nav_link_target_new_tab": "Tab mới"
       },
       "cart_and_button_configuration": {
         "cart_options": "Tùy chọn giỏ hàng",

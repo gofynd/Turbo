@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { prefetchCache } from "../prefetch-cache";
+import { withRequestContext } from "../request-context";
 import { PLP_PRODUCTS } from "../../queries/plpQuery";
 
 const usePrefetchProductsOnHover = ({ fpi, globalConfig }) => {
@@ -27,7 +28,8 @@ const usePrefetchProductsOnHover = ({ fpi, globalConfig }) => {
 
       // Build cache key from the full URL (path + query) to differentiate
       // /products?brand=nike from /products?category=shoes
-      const cacheKey = `plp-${link.search || ""}`;
+      // Scoped to currency/country/location so a later switch can't reuse it.
+      const cacheKey = withRequestContext(`plp-${link.search || ""}`);
       if (prefetchCache.has(cacheKey)) return;
       if (prefetchCache.hasPending(cacheKey)) return;
 

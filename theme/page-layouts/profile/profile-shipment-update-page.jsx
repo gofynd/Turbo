@@ -163,9 +163,14 @@ function ProfileShipmentUpdatePage({ fpi }) {
 
   const queryParams = new URLSearchParams(location.search);
   const selected_bag_id = queryParams.get("selectedBagId") || "";
+  const selected_bag_ids = (queryParams.get("selectedBagIds") || "")
+    .split(",")
+    .filter(Boolean);
+  const isMultiBagCancellation =
+    params?.type === "cancel" && selected_bag_ids.length > 1;
 
   // Extract parent bag ID (first ID in comma-separated string) for fetching reasons
-  const parentBagId = selected_bag_id.split(",")[0];
+  const parentBagId = selected_bag_ids[0] || selected_bag_id.split(",")[0];
 
   const updateType = (cancelBtn) => {
     if (shipmentDetails) {
@@ -191,18 +196,20 @@ function ProfileShipmentUpdatePage({ fpi }) {
       getBagReasons({
         shipmentId: shipmentDetails?.shipment_id,
         bagId: parentBagId,
+        useShipmentReasons: isMultiBagCancellation,
       });
     }
     return () => {};
-  }, [shipmentDetails?.order_id]);
+  }, [shipmentDetails?.order_id, parentBagId, isMultiBagCancellation]);
   const upiErrorRef = useRef(null);
   const bankErrorRef = useRef(null);
 
-  const { bags, bundleGroups, bundleGroupArticles } = useMemo(() => {
-    return getGroupedShipmentBags(shipmentDetails?.bags, {
-      isPartialCheck: params?.type === "return",
-    });
-  }, [shipmentDetails?.bags, params?.type]);
+  const { bags, bundleGroups, bundleGroupArticles, freeGiftGroups } =
+    useMemo(() => {
+      return getGroupedShipmentBags(shipmentDetails?.bags, {
+        isPartialCheck: params?.type === "return",
+      });
+    }, [shipmentDetails?.bags, params?.type]);
 
   const includesIgnoreCase = (str = "", keyword = "") =>
     str?.toLowerCase()?.includes(keyword?.toLowerCase());
@@ -211,6 +218,23 @@ function ProfileShipmentUpdatePage({ fpi }) {
     arr.some((item) => str?.toLowerCase()?.includes(item?.toLowerCase()));
 
   const refundTypes = ["store credits", "settle off", "refund to source"];
+
+  // Bank / UPI sections already render the "7 business days" message.
+  // For combined options (e.g. "Transfer to Bank + Refund to Source") the
+  // second message would be identical, so only show it when it's different.
+  const hasBankOrUpiSection = (displayName = "") =>
+    includesIgnoreCase(displayName, "bank") ||
+    includesIgnoreCase(displayName, "upi");
+
+  const getRefundTypeMsgKey = (displayName = "") =>
+    displayName?.toLowerCase()?.includes("store credit")
+      ? "resource.refund_order.refund_will_be_processed_instantly_store_creadit_msg"
+      : "resource.refund_order.estimated_refund_within_7_days_msg";
+
+  const shouldShowRefundTypeMsg = (displayName = "") =>
+    !hasBankOrUpiSection(displayName) ||
+    getRefundTypeMsgKey(displayName) !==
+      "resource.refund_order.estimated_refund_within_7_days_msg";
 
   useEffect(() => {
     const bankFields = [
@@ -242,39 +266,55 @@ function ProfileShipmentUpdatePage({ fpi }) {
     if (!bags) {
       return [];
     }
-    // Use parent bag ID (first in comma-separated list) to find the bag
-    const selectedIdNum = Number(parentBagId);
-    // 1) First check if the selected bag is part of a bundle group
-    // Search in bundleGroups to identify which group contains the selected bag
-    for (const [groupId, groupBags] of Object.entries(bundleGroups || {})) {
-      // Ensure array
-      const groupArr = Array.isArray(groupBags) ? groupBags : [];
-      const matchedBag = groupArr.find((b) => b?.id === selectedIdNum);
-      if (matchedBag) {
-        // For non-partial return bundles, always return the base bag
-        const baseBag =
-          groupArr.find((b) => b?.bundle_details?.is_base) || matchedBag;
-        return [
-          {
-            ...baseBag,
-            bag_ids: selected_bag_id.split(","),
-          },
-        ];
-      }
-    }
+    const selectedIds = isMultiBagCancellation
+      ? selected_bag_ids
+      : [parentBagId].filter(Boolean);
+    const resolvedBags = [];
+    const resolvedGroups = new Set();
 
-    // 2) If not found in bundle groups, try to find the bag directly
-    const directMatch = bags.find((b) => b.id === selectedIdNum);
-    if (directMatch) {
-      return [
-        {
-          ...directMatch,
-          bag_ids: selected_bag_id.split(","),
-        },
-      ];
-    }
-    return [];
-  }, [bags, bundleGroups, selected_bag_id, parentBagId]);
+    selectedIds.forEach((selectedId) => {
+      const selectedIdNum = Number(selectedId);
+      let selectedBag = null;
+      let selectedGroupId = null;
+
+      Object.entries(bundleGroups || {}).some(([groupId, groupBags]) => {
+        const matchedBag = (Array.isArray(groupBags) ? groupBags : []).find(
+          (bag) => String(bag?.id) === String(selectedIdNum)
+        );
+        if (!matchedBag) return false;
+        selectedGroupId = groupId;
+        selectedBag =
+          groupBags.find((bag) => bag?.bundle_details?.is_base) || matchedBag;
+        return true;
+      });
+
+      if (!selectedBag) {
+        selectedBag = bags.find(
+          (bag) => String(bag?.id) === String(selectedIdNum)
+        );
+      }
+      if (!selectedBag) return;
+      if (selectedGroupId && resolvedGroups.has(selectedGroupId)) return;
+      if (selectedGroupId) resolvedGroups.add(selectedGroupId);
+
+      const freeGiftIds = (freeGiftGroups?.[selectedBag.id] || []).map((gift) =>
+        String(gift.id)
+      );
+      const bagIds = isMultiBagCancellation
+        ? [String(selectedId), ...freeGiftIds]
+        : selected_bag_id.split(",");
+      resolvedBags.push({ ...selectedBag, bag_ids: bagIds });
+    });
+    return resolvedBags;
+  }, [
+    bags,
+    bundleGroups,
+    freeGiftGroups,
+    isMultiBagCancellation,
+    selected_bag_id,
+    selected_bag_ids,
+    parentBagId,
+  ]);
 
   // useEffect(() => {
   //   const item = getBag?.[0];
@@ -581,66 +621,112 @@ function ProfileShipmentUpdatePage({ fpi }) {
     refundOptions.length,
   ]);
 
+  const getBundleProductDetails = (bag, bundleReturnQty) => {
+    const bundleGroupId = bag?.bundle_details?.bundle_group_id;
+    const bundleBags = bundleGroups[bundleGroupId];
+    if (!bundleGroupId || !bundleBags) return [];
+
+    const bundleUniqueArticles = [
+      ...(bundleGroupArticles?.[bundleGroupId] || []),
+    ];
+    const articleReturnQuantity = bundleUniqueArticles.reduce(
+      (acc, article) => {
+        if (
+          article?.bundle_details?.article_bundle_id &&
+          article?.bundle_details?.bundle_article_quantity
+        ) {
+          acc.set(
+            article.bundle_details.article_bundle_id,
+            article.bundle_details.bundle_article_quantity * bundleReturnQty
+          );
+        }
+        return acc;
+      },
+      new Map()
+    );
+    const returnBags = [];
+    for (const bundleBag of bundleBags) {
+      if (
+        bundleBag?.bundle_details?.article_bundle_id &&
+        articleReturnQuantity.has(bundleBag.bundle_details.article_bundle_id)
+      ) {
+        const { bundle_details, line_number, seller_identifier, quantity } =
+          bundleBag;
+        const returnQty = articleReturnQuantity.get(
+          bundle_details.article_bundle_id
+        );
+        const remainQty = returnQty - quantity;
+        if (remainQty >= 0) {
+          articleReturnQuantity.set(
+            bundle_details.article_bundle_id,
+            remainQty
+          );
+          returnBags.push({
+            quantity,
+            line_number,
+            identifier: seller_identifier,
+          });
+        } else {
+          returnBags.push({
+            quantity: returnQty,
+            line_number,
+            identifier: seller_identifier,
+          });
+          articleReturnQuantity.delete(bundle_details.article_bundle_id);
+        }
+      }
+      if (!articleReturnQuantity.size) break;
+    }
+    return returnBags;
+  };
+
+  // One entry per selected item; a bundle expands to all of its products so it
+  // is never split across cancellation batches
+  const getSelectedProductGroups = () =>
+    getBag.map((bag) => {
+      if (bag?.bundle_details?.bundle_group_id) {
+        return getBundleProductDetails(
+          bag,
+          Number(bag?.bundle_details?.bundle_count) || 1
+        );
+      }
+      return [
+        {
+          quantity: Number(bag?.quantity) || 1,
+          line_number: bag?.line_number,
+          identifier: bag?.seller_identifier,
+        },
+      ];
+    });
+
+  // More than this many bags in one update is run as a backend background task
+  // (`task: true`) so it does not block other requests; polling then confirms it.
+  const BACKGROUND_TASK_BAG_THRESHOLD = 5;
+  const withBackgroundTaskIfLarge = (config) => {
+    const bagCount =
+      config?.updateShipmentStatusRequestInput?.statuses?.[0]?.shipments?.[0]
+        ?.products?.length || 0;
+    if (bagCount <= BACKGROUND_TASK_BAG_THRESHOLD) return config;
+    return {
+      ...config,
+      updateShipmentStatusRequestInput: {
+        ...config.updateShipmentStatusRequestInput,
+        task: true,
+      },
+    };
+  };
+
   const getProductDetails = () => {
+    if (isMultiBagCancellation) {
+      return getSelectedProductGroups().flat();
+    }
+
     const bag = getBag?.[0];
     if (
       bag?.bundle_details?.bundle_group_id &&
       bundleGroups[bag.bundle_details.bundle_group_id]
     ) {
-      const bundleReturnQty = updatedQty;
-      const bundleBags = bundleGroups[bag.bundle_details.bundle_group_id];
-      const bundleUniqueArticles = [
-        ...(bundleGroupArticles?.[bag.bundle_details.bundle_group_id] || []),
-      ];
-      const articleReturnQuantity = bundleUniqueArticles.reduce(
-        (acc, article) => {
-          if (
-            article?.bundle_details?.article_bundle_id &&
-            article?.bundle_details?.bundle_article_quantity
-          ) {
-            acc.set(
-              article.bundle_details.article_bundle_id,
-              article.bundle_details.bundle_article_quantity * bundleReturnQty
-            );
-          }
-          return acc;
-        },
-        new Map()
-      );
-      const returnBags = [];
-      for (const bag of bundleBags) {
-        if (
-          bag?.bundle_details?.article_bundle_id &&
-          articleReturnQuantity.has(bag.bundle_details.article_bundle_id)
-        ) {
-          const { bundle_details, line_number, seller_identifier, quantity } =
-            bag;
-          const returnQty = articleReturnQuantity.get(
-            bundle_details.article_bundle_id
-          );
-          const remainQty = returnQty - quantity;
-          if (remainQty >= 0) {
-            articleReturnQuantity.set(
-              bundle_details.article_bundle_id,
-              remainQty
-            );
-            returnBags.push({
-              quantity,
-              line_number,
-              identifier: seller_identifier,
-            });
-          } else {
-            returnBags.push({
-              quantity: returnQty,
-              line_number,
-              identifier: seller_identifier,
-            });
-            articleReturnQuantity.delete(bundle_details.article_bundle_id);
-          }
-        }
-        if (!articleReturnQuantity.size) break;
-      }
-      return returnBags;
+      return getBundleProductDetails(bag, updatedQty);
     }
     const quantity = updatedQty;
     const line_number = getBag?.[0]?.line_number;
@@ -651,6 +737,17 @@ function ProfileShipmentUpdatePage({ fpi }) {
 
   const getUpdateConfigParams = (reason, cdn_urls, newBeneficiaryId) => {
     const getProducts = getProductDetails();
+    const selectedReasonData = {
+      reason_id: reason[selectLast()]?.id,
+      reason_text:
+        reason[selectLast()]?.reason_other_text || reasonOtherText,
+    };
+    const productReasons = isMultiBagCancellation
+      ? getProducts.map((product) => ({
+          data: selectedReasonData,
+          filters: [product],
+        }))
+      : [{ data: selectedReasonData, filters: getProducts }];
     const refundModes = selectedRefundOptionObj?.refund_modes || [];
     console.log(refundModes, "refundModes");
     const updatedRefundModes = refundModes.map((mode) => {
@@ -692,17 +789,7 @@ function ProfileShipmentUpdatePage({ fpi }) {
                   identifier: shipmentDetails?.shipment_id,
                   products: getProducts,
                   reasons: {
-                    products: [
-                      {
-                        data: {
-                          reason_id: reason[selectLast()]?.id,
-                          reason_text:
-                            reason[selectLast()]?.reason_other_text ||
-                            reasonOtherText,
-                        },
-                        filters: getProducts,
-                      },
-                    ],
+                    products: productReasons,
                   },
                   ...(updatedRefundModes.length > 0 && {
                     refund_modes: updatedRefundModes,
@@ -926,16 +1013,31 @@ function ProfileShipmentUpdatePage({ fpi }) {
     }
   };
 
-  const setUpdatedOrders = (obj) => {
+  const setUpdatedOrders = async (obj) => {
     console.log(obj, "obj");
     setInProgress(true);
-    if (shipmentDetails?.can_cancel) {
-      updateShipment(obj, "cancel");
+    try {
+      if (shipmentDetails?.can_cancel) {
+        return await updateShipment(
+          obj,
+          "cancel",
+          [],
+          "",
+          isMultiBagCancellation
+        );
+      }
+      if (shipmentDetails?.can_return) {
+        return await updateShipment(
+          obj,
+          "return",
+          refundOptions,
+          shipmentDetails?.order_id
+        );
+      }
+      return false;
+    } finally {
+      setInProgress(false);
     }
-    if (shipmentDetails?.can_return) {
-      updateShipment(obj, "return", refundOptions, shipmentDetails?.order_id);
-    }
-    setInProgress(false);
   };
 
   const redirectToOrders = () => {
@@ -956,6 +1058,30 @@ function ProfileShipmentUpdatePage({ fpi }) {
   };
 
   const onUpdate = async () => {
+    if (isMultiBagCancellation) {
+      const selectionIsValid =
+        shipmentDetails?.can_cancel &&
+        selected_bag_ids.length === getBag.length &&
+        getBag.every((bag) => {
+          const bundleId = bag?.bundle_details?.bundle_group_id;
+          const relatedBags = bundleId ? bundleGroups[bundleId] || [] : [bag];
+          return (
+            relatedBags.length > 0 &&
+            relatedBags.every(
+              (relatedBag) =>
+                relatedBag?.can_cancel === true ||
+                relatedBag?.can_cancel === "true"
+            )
+          );
+        });
+      if (!selectionIsValid) {
+        showUpdateErrorText(
+          "One or more selected items can no longer be cancelled. Please refresh the order and try again."
+        );
+        return;
+      }
+    }
+
     const isBankFormFilled =
       getValues("accounHolder") &&
       getValues("accountNo") &&
@@ -1278,7 +1404,15 @@ function ProfileShipmentUpdatePage({ fpi }) {
     }
 
     const config = getUpdateConfigParams(reason, cdnUrls, newBeneficiaryId);
-    setUpdatedOrders(config);
+    const updateSucceeded = await setUpdatedOrders(
+      isMultiBagCancellation && shipmentDetails?.can_cancel
+        ? withBackgroundTaskIfLarge(config)
+        : config
+    );
+    if (updateSucceeded) {
+      setHideBtnSection(false);
+      setcancelOrder(false);
+    }
   };
 
   const handleCancelModelOpen = () => {
@@ -1821,17 +1955,30 @@ function ProfileShipmentUpdatePage({ fpi }) {
                   ></OrdersHeader>
                 )}
                 {getBag?.map((item, index) => (
-                  <ShipmentUpdateItem
+                  <div
                     key={`shipment_item${index}`}
-                    quantity={updatedQty}
-                    selectedBagId={parentBagId}
-                    updatedQuantity={(e) => updatedQuantity(e)}
-                    item={item}
-                    bundleGroups={bundleGroups}
-                    bundleGroupArticles={bundleGroupArticles}
-                    globalConfig={globalConfig}
-                    allBags={shipmentDetails?.bags}
-                  ></ShipmentUpdateItem>
+                    className={
+                      isMultiBagCancellation ? styles.multiBagItem : undefined
+                    }
+                  >
+                    <ShipmentUpdateItem
+                      quantity={
+                        isMultiBagCancellation
+                          ? Number(item?.bundle_details?.bundle_count) ||
+                            Number(item?.quantity) ||
+                            1
+                          : updatedQty
+                      }
+                      selectedBagId={String(item.id)}
+                      allowQuantityChange={!isMultiBagCancellation}
+                      updatedQuantity={(e) => updatedQuantity(e)}
+                      item={item}
+                      bundleGroups={bundleGroups}
+                      bundleGroupArticles={bundleGroupArticles}
+                      globalConfig={globalConfig}
+                      allBags={shipmentDetails?.bags}
+                    ></ShipmentUpdateItem>
+                  </div>
                 ))}
               </div>
 
@@ -2309,20 +2456,21 @@ function ProfileShipmentUpdatePage({ fpi }) {
                                 includesIgnoreCaseArr(
                                   option.display_name,
                                   refundTypes
+                                ) &&
+                                shouldShowRefundTypeMsg(
+                                  option.display_name
                                 ) && (
-                                  <div className={styles.msgContainer}>
+                                  <div
+                                    className={`${styles.msgContainer} ${
+                                      hasBankOrUpiSection(option.display_name)
+                                        ? styles.msgContainerGap
+                                        : ""
+                                    }`}
+                                  >
                                     <MessageCard
-                                      message={
-                                        option.display_name
-                                          ?.toLowerCase()
-                                          ?.includes("store credit")
-                                          ? t(
-                                              "resource.refund_order.refund_will_be_processed_instantly_store_creadit_msg"
-                                            )
-                                          : t(
-                                              "resource.refund_order.estimated_refund_within_7_days_msg"
-                                            )
-                                      }
+                                      message={t(
+                                        getRefundTypeMsgKey(option.display_name)
+                                      )}
                                     />
                                   </div>
                                 )}
@@ -2429,6 +2577,7 @@ function ProfileShipmentUpdatePage({ fpi }) {
               >
                 <div className={styles.modelBtnContainer}>
                   <button
+                    type="button"
                     className={styles.cancelOrderNo}
                     onClick={() => {
                       setHideBtnSection(false);
@@ -2437,7 +2586,12 @@ function ProfileShipmentUpdatePage({ fpi }) {
                   >
                     {t("resource.common.no_caps")}
                   </button>
-                  <button className={styles.cancelOrderYes} onClick={onUpdate}>
+                  <button
+                    type="button"
+                    className={styles.cancelOrderYes}
+                    disabled={isLoading || inProgress}
+                    onClick={onUpdate}
+                  >
                     {t("resource.common.yes_caps")}
                   </button>
                 </div>

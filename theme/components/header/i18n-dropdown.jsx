@@ -23,6 +23,8 @@ import ArrowDownIcon from "../../assets/images/arrow-down.svg";
 import CrossIcon from "../../assets/images/cross-black.svg";
 import TruckIcon from "../../assets/images/truck.svg";
 import useHyperlocal from "./location-modal/useHyperlocal";
+import { getAddressLocalityValue } from "../../helper/address-localities";
+import { getHeaderCountrySwitch } from "../../helper/header-country-switch";
 
 const Modal = React.lazy(
   () => import("@gofynd/theme-template/components/core/modal/modal")
@@ -136,9 +138,10 @@ function I18Dropdown({ fpi, languageIscCode = [] }) {
   const {
     isServiceabilityModalOpen,
     openServiceabilityModal,
-    closeServiceabilityModal,
+    dismissServiceabilityModal,
     handleLocationUpdate,
     deliveryAddress,
+    resetDeliveryForCountrySwitch,
   } = useHyperlocal(fpi);
 
   // The truck/location button is handled by the dedicated ServiceabilityButton in the header.
@@ -250,8 +253,34 @@ function I18Dropdown({ fpi, languageIscCode = [] }) {
       });
   };
 
+  // The serviceability fields entered in this modal (pincode, city, ...) as a
+  // delivery location for the selected country, or null when none were asked.
+  const getServiceabilityLocation = (formValues) => {
+    const location = {};
+    (countryInfo?.fields?.serviceability_fields || []).forEach((slug) => {
+      const value = getAddressLocalityValue(formValues?.[slug]);
+      if (!value) return;
+      if (slug === "pincode") {
+        location.area_code = value;
+        location.pincode = value;
+      } else {
+        location[slug] = value;
+      }
+    });
+    if (!Object.keys(location).length) return null;
+    return { ...location, country_iso_code: countryInfo?.iso2 };
+  };
+
   const handleSetI18n = (formValues) => {
     const { currency, language } = formValues;
+    const previousCountryIso = String(
+      i18nDetails?.countryCode || countryDetails?.iso2 || ""
+    ).toUpperCase();
+    const nextCountryIso = String(countryInfo?.iso2 || "").toUpperCase();
+    const isCountryChanged =
+      !!previousCountryIso &&
+      !!nextCountryIso &&
+      previousCountryIso !== nextCountryIso;
     updateLocale(language?.locale);
 
     fpi.setI18nDetails({
@@ -273,6 +302,9 @@ function I18Dropdown({ fpi, languageIscCode = [] }) {
     // When international is enabled, skip serviceability check only if seller country doesn't match
     // If seller country matches, perform serviceability check as usual
     if (isInternational && !shouldShowServiceabilityFields) {
+      // No location is asked for this country: the previous country's
+      // delivery address/location must not carry over (cart starts empty).
+      if (isCountryChanged) resetDeliveryForCountrySwitch(nextCountryIso);
       fpi.custom.setValue("isI18ModalOpen", false);
       fpi.custom.setValue("showLanguageDropdown", false);
       return;
@@ -281,14 +313,30 @@ function I18Dropdown({ fpi, languageIscCode = [] }) {
     // For non-international, check serviceability
     const field = countryInfo?.fields?.serviceability_fields.at(-1);
     const addressField = addressFieldsMap?.[field];
-    if (addressField) {
-      checkLocality(
-        addressField.input === "list"
-          ? formValues?.[field]?.display_name
-          : formValues?.pincode,
-        field,
-        formValues
-      ).then(() => {
+    // The country was switched by this Apply, or by an earlier Apply whose
+    // location lookup failed (the header country is already the new one).
+    const isSwitchedCountry =
+      isCountryChanged ||
+      (!!nextCountryIso && getHeaderCountrySwitch(fpi) === nextCountryIso);
+    if (!addressField) {
+      if (isSwitchedCountry) resetDeliveryForCountrySwitch(nextCountryIso);
+      return;
+    }
+    checkLocality(
+      addressField.input === "list"
+        ? formValues?.[field]?.display_name
+        : formValues?.pincode,
+      field,
+      formValues
+    ).then(
+      () => {
+        // Keep the serviceability fields entered for the new country as the
+        // delivery location; no previous-country address carries over.
+        if (isSwitchedCountry)
+          resetDeliveryForCountrySwitch(
+            nextCountryIso,
+            getServiceabilityLocation(formValues)
+          );
         fpi.custom.setValue("isI18ModalOpen", false);
         fpi.custom.setValue("showLanguageDropdown", false);
         const filterQuery = qs.parse(location?.search || "", {
@@ -304,8 +352,14 @@ function I18Dropdown({ fpi, languageIscCode = [] }) {
             search: location?.search,
           },
         });
-      });
-    }
+      },
+      () => {
+        // checkLocality already showed the error. The header country has
+        // changed, so the old country's address/location must not stay in
+        // use while the customer corrects the entered location.
+        if (isSwitchedCountry) resetDeliveryForCountrySwitch(nextCountryIso);
+      }
+    );
   };
 
   const onDynamicFieldChange = async (selectedField) => {
@@ -585,7 +639,7 @@ function I18Dropdown({ fpi, languageIscCode = [] }) {
           <LocationModal
             fpi={fpi}
             isOpen={isServiceabilityModalOpen}
-            onClose={closeServiceabilityModal}
+            onClose={dismissServiceabilityModal}
             onConfirm={handleLocationUpdate}
           />
         </Suspense>

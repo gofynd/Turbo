@@ -2,6 +2,10 @@
 
 .miniCartModal {
   max-width: 440px !important;
+  // Keep nested cart address dialogs positioned against the viewport instead
+  // of treating the minicart drawer as their containing block.
+  transform: none !important;
+  -webkit-transform: none !important;
 
   @media @tablet {
     max-width: 400px !important;
@@ -10,6 +14,21 @@
   @media @mobile {
     max-width: 100vw !important;
   }
+}
+
+// Address selection and add/edit forms are rendered inside DeliveryLocation.
+// Give their full-screen overlays a higher layer than the minicart drawer.
+.addressModalOverlay {
+  z-index: (@header + 3);
+}
+
+// FyDropdown renders its option list directly under document.body.
+.qtyProjectDropdownList {
+  max-height: 160px;
+}
+
+.qtyProjectDropdownOption {
+  font-size: 12px !important;
 }
 
 .customHeader {
@@ -39,73 +58,441 @@
   height: 100%;
   background: @DialogBackground;
 
-  .header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px;
-    border-bottom: 1px solid #e6e6e6;
-  }
-
-  .headerTitles {
-    display: flex;
-    gap: 10px;
-
-    .title {
-      font-weight: 600;
-      font-size: 16px;
-      color: @TextHeading;
-    }
-
-    .subTitle {
-      font-size: 12px;
-      color: @TextLabel;
-    }
-  }
-
-  .closeBtn {
-    border: none;
-    background: transparent;
-    font-size: 20px;
-    cursor: pointer;
-    color: @TextHeading;
-  }
-
+  /* The whole cart — delivery row, every product, coupon and price summary —
+     lives in one scroll region. The product list is NOT a nested scrollbox;
+     only the CTA in the footer stays pinned. */
   .body {
     display: flex;
     flex-direction: column;
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     padding: 16px;
     gap: 16px;
+    background: @HighlightColor;
   }
 
   .emptyState {
-    padding: 24px 0;
+    display: flex;
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 0;
+    padding: 48px 24px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: @PageBackground;
     text-align: center;
-    color: @TextLabel;
+    color: @TextHeading;
   }
 
-  .item {
+  .emptyCartBody {
+    padding: 16px;
+    background: @HighlightColor;
+  }
+
+  .emptyStateIcon {
+    width: 160px;
+    height: 160px;
+    margin-bottom: 24px;
+    flex: 0 0 160px;
+    overflow: visible;
+
+    svg {
+      display: block;
+      width: 160px;
+      height: 160px;
+      max-width: none;
+      overflow: visible;
+    }
+  }
+
+  .emptyStateTitle {
+    margin: 0;
+    color: @TextHeading;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 140%;
+    margin-top: 16px;
+
+    &::first-letter {
+      text-transform: capitalize;
+    }
+  }
+
+  .emptyStateButton {
     display: flex;
+    width: 100%;
+    min-width: 0;
+    height: 48px;
+    margin-top: 16px;
+    padding: 12px 24px;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid @ButtonPrimary;
+    border-radius: @ButtonRadius;
+    background: @ButtonPrimary;
+    color: @ButtonSecondary;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 16px;
+
+    &:hover {
+      opacity: 0.92;
+      color: @ButtonSecondary;
+    }
+  }
+
+  /* Delivery row + items form one connected block with no gap between them. */
+  .deliveryItemsGroup {
+    display: flex;
+    flex-direction: column;
+
+    .itemsContainer {
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
+    }
+  }
+
+  .deliveryLocationWrapper {
+    overflow: hidden;
+    border-radius: 8px 8px 0 0;
+    background: @PageBackground;
+
+    @media @mobile {
+      > div {
+        margin-top: 0;
+      }
+    }
+  }
+
+  /* ---------- Delivery time check ---------- */
+  .deliveryCheck {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 6px;
+    border-radius: 8px 8px 0 0;
+    border-bottom: 1px solid @DividerStokes;
+    background: @PageBackground;
+  }
+
+  .deliveryCheckRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .deliveryCheckLeft {
+    display: flex;
+    align-items: center;
     gap: 12px;
   }
 
-  .shimmerList {
+  .deliveryCheckIcon {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    flex-shrink: 0;
+    display: block;
+    overflow: visible;
+  }
+
+  .deliveryCheckLabel {
+    color: @TextLabel;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 140%;
+  }
+
+  .deliveryCheckBtn {
+    border: none;
+    background: transparent;
+    color: @ButtonLink;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    line-height: 140%;
+    text-transform: uppercase;
+    padding: 0;
+  }
+
+  .deliveryCheckInputRow {
+    display: flex;
+    gap: 8px;
+  }
+
+  .deliveryCheckInput {
+    flex: 1;
+    padding: 10px 12px;
+    border: 1px solid @OverlayPopupDividerStroke;
+    border-radius: 4px;
+    background: @ThemePageBackground;
+  }
+
+  .deliveryCheckApplyBtn {
+    padding: 10px 16px;
+    border: 1px solid @ButtonPrimary;
+    border-radius: 4px;
+    background: @ButtonSecondary;
+    color: @ButtonPrimary;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  /* ---------- Items container (dashed) ---------- */
+  .itemsContainer {
+    display: flex;
+    flex-direction: column;
+    border-radius: 4px;
+    padding: 16px;
+    gap: 4px;
+    background: @PageBackground;
+    border-top: 1px solid @DividerStokes;
+  }
+
+  .itemsHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 4px;
+    background: @HighlightColor;
+  }
+
+  .itemsHeaderAmount {
+    color: @SuccessText;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .itemsHeaderSummary {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .itemsHeaderCount {
+    color: @TextHeading;
+    font-size: 12px;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 140%;
+  }
+
+  .itemsHeaderActions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .bulkWishlistBtn,
+  .bulkDeleteBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+
+    svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
+
+  .itemsList {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---------- Single item ---------- */
+  .item {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px 0px;
+
+    & + .item {
+      border-top: 1px solid @OverlayPopupDividerStroke;
+    }
+  }
+
+  .shimmerLayout {
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+
+  .shimmerDeliveryHeader,
+  .shimmerCouponCard,
+  .shimmerPriceSummary,
+  .shimmerItemsContainer {
+    background: @PageBackground;
+  }
+
+  .shimmerDeliveryHeader {
+    display: flex;
+    min-height: 56px;
+    padding: 16px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border-radius: 8px 8px 0 0;
+  }
+
+  .shimmerDeliveryLeft {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .shimmerItemsContainer {
+    margin-top: -16px;
+    padding: 16px;
+    border-top: 1px solid @DividerStokes;
+    border-radius: 0 0 8px 8px;
+  }
+
+  .shimmerItemsHeader {
+    display: flex;
+    min-height: 44px;
+    padding: 12px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-radius: 4px;
+    background: @HighlightColor;
+  }
+
+  .shimmerProductList {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .shimmerProduct {
+    display: flex;
+    gap: 12px;
+    padding: 16px 0;
+
+    & + .shimmerProduct {
+      border-top: 1px solid @OverlayPopupDividerStroke;
+    }
+  }
+
+  .shimmerProductImage {
+    width: 68px;
+    min-width: 68px;
+    aspect-ratio: var(--miniCartImageAspectRatio, 0.8);
+    overflow: hidden;
+    border-radius: var(--itemImageRadius, 8px);
+  }
+
+  .shimmerProductInfo {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .shimmerProductHeading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .shimmerProductControls,
+  .shimmerProductPrice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .shimmerProductControls {
+    margin-top: 4px;
+  }
+
+  .shimmerProductPrice {
+    margin-top: 2px;
+    gap: 8px;
+  }
+
+  .shimmerCouponCard {
+    display: flex;
+    min-height: 76px;
+    padding: 16px;
+    align-items: center;
+    gap: 12px;
+    border-radius: 8px;
+  }
+
+  .shimmerCouponContent {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .shimmerPriceSummary {
+    display: flex;
+    padding: 16px;
+    flex-direction: column;
+    gap: 20px;
+    border-radius: 8px;
+  }
+
+  .shimmerSummaryRows {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .shimmerSummaryRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .shimmerSummaryDivider {
+    height: 1px;
+    background: @DividerStokes;
   }
 
   .thumbnailWrapper {
     border-radius: var(--itemImageRadius, 8px);
+    max-width: 72px;
+    min-width: 72px;
+    width: 72px;
+    aspect-ratio: var(--miniCartImageAspectRatio, 0.8);
     overflow: hidden;
     flex-shrink: 0;
-    width: 83px;
-    aspect-ratio: var(--miniCartImageAspectRatio, 0.8);
 
     @media @mobile {
-      width: 75px;
+      max-width: 68px;
+      min-width: 68px;
     }
   }
 
@@ -126,72 +513,204 @@
   }
 
   .thumbnailFallback {
-    width: 72px;
-    height: 90px;
+    width: 100%;
+    height: 100%;
     border-radius: var(--itemImageRadius, 8px);
     background: #f0f0f0;
   }
 
   .itemInfo {
     flex: 1;
-    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 10px;
+    min-width: 0;
   }
+
+  .itemTopRow {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
   .brandRows {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
+    min-width: 0;
   }
+
   .brandName {
     color: @TextHeading;
     font-size: 14px;
     font-weight: 600;
     line-height: normal;
-    .text-line-clamp();
   }
+
   .name {
     color: @TextBody;
     font-size: 12px;
     font-weight: 400;
-    .text-line-clamp(2);
-  }
-  .sizeAndColor {
-    display: flex;
-    gap: 8px;
-    font-size: 12px;
-    color: @TextLabel;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
+  .soldBy {
+    color: @TextLabel;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .removeItemBtn {
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+    line-height: 0;
+
+    svg {
+      width: 16px;
+      height: 16px;
+      display: block;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  /* ---------- Size / Qty dropdowns ---------- */
+  .itemControls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .sizeDropdown,
+  .qtyDropdown {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid @OverlayPopupDividerStroke;
+    border-radius: 4px;
+    padding: 6px 10px;
+    background: @DialogBackground;
+  }
+
+  .sizeDropdown,
+  .qtyProjectDropdown {
+    box-sizing: border-box;
+    width: max-content;
+    min-width: 0;
+    height: 34px;
+    flex: 0 0 auto;
+  }
+
+  button.sizeDropdown {
+    font: inherit;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+  }
+
+  .sizeDropdownLabel,
+  .qtyDropdownLabel {
+    color: @TextHeading;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .sizeValue {
+    color: @TextHeading;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .sizeDropdown,
+  .qtyDropdown {
+    position: relative;
+  }
+
+  .sizeSelect,
+  .qtySelect {
+    appearance: none;
+    -webkit-appearance: none;
+    border: none;
+    background: transparent;
+    color: @TextHeading;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 0 2px;
+    outline: none;
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+  }
+
+  .dropdownChevron {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    pointer-events: none;
+  }
+
+  .qtyProjectDropdown {
+    width: max-content;
+    min-width: 0;
+  }
+
+  .qtyProjectDropdownBox {
+    box-sizing: border-box;
+    width: max-content;
+    height: 100%;
+    border-radius: 4px !important;
+  }
+
+  .qtyProjectDropdownButton {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0 !important;
+    padding: 6px 10px !important;
+  }
+
+  .qtyProjectDropdownIcon {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  .qtyProjectDropdownValue {
+    color: @TextHeading !important;
+    font-size: 12px !important;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  /* ---------- Price row ---------- */
   .priceRow {
     display: flex;
-    justify-content: flex-start;
     align-items: center;
-    gap: 2px;
-  }
-
-  .price {
-    font-weight: 600;
-    color: @TextHeading;
-  }
-
-  .itemPrice {
-    display: flex;
-    align-items: center;
-    gap: 4px;
+    gap: 8px;
   }
 
   .effectivePrice {
     font-size: 14px;
-    font-style: normal;
-    font-weight: 400;
+    font-weight: 600;
     color: @TextHeading;
   }
 
   .markedPrice {
     font-size: 12px;
-    font-style: normal;
     font-weight: 400;
     color: @TextLabelPlaceholder;
     text-decoration: line-through;
@@ -199,35 +718,46 @@
 
   .discount {
     font-size: 12px;
-    font-style: normal;
-    font-weight: 400;
+    font-weight: 600;
+    color: @SuccessText;
   }
 
-  .qtyControls {
+  .outOfStockChip {
     display: flex;
+    width: max-content;
+    height: 36px;
+    padding: 4px 12px;
+    box-sizing: border-box;
     align-items: center;
-    gap: 8px;
-    width: fit-content;
-    border: 1px solid @OverlayPopupDividerStroke;
+    border: 1px solid @ErrorText;
     border-radius: 4px;
-    padding: 4px;
+    background: @ErrorBackground;
+    color: @ErrorText;
+
+    span {
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 140%;
+
+      @media @mobile {
+        font-size: 8px;
+      }
+    }
   }
 
-  .qtyBtn {
-    width: 28px;
-    height: 28px;
-    background: #fff;
-    cursor: pointer;
+  .unserviceable {
+    width: max-content;
+    margin-top: 0;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 500;
   }
 
-  .qtyCount {
-    min-width: 20px;
-    text-align: center;
-    color: @TextHeading;
-  }
-
+  /* ---------- Free gifts ---------- */
   .freeGiftsSection {
     display: flex;
+    flex: 0 0 100%;
+    min-width: 0;
     flex-direction: column;
     justify-content: center;
     gap: 12px;
@@ -245,11 +775,12 @@
     display: flex;
     gap: 10px;
     overflow-x: auto;
+    overscroll-behavior-inline: contain;
     border-radius: 4px;
   }
 
   .freeGiftCard {
-    min-width: 194px;
+    flex: 0 0 194px;
     padding: 12px;
     border-radius: 12px;
     background: #fff;
@@ -309,9 +840,37 @@
   }
 
   .gstCardWrapper {
-    margin: 12px 0;
+    margin: 4px 0;
+
+    // GstCard's root is the shared gstContainer. Scope the visual override to
+    // the minicart wrapper so cart and checkout usages retain their defaults.
+    > div {
+      border-radius: 8px;
+      background: @PageBackground;
+    }
   }
 
+  /* ---------- Icon colour mapping ----------
+     Every functional icon is normalised to the body text colour. We override
+     the SVGs' hardcoded fills/strokes but leave `none` values untouched so
+     outlined icons keep their transparent areas. */
+  .deliveryCheckIcon,
+  .dropdownChevron,
+  .bulkWishlistBtn svg,
+  .bulkDeleteBtn svg,
+  .removeItemBtn svg {
+    color: @TextBody;
+
+    [fill]:not([fill="none"]) {
+      fill: @TextBody;
+    }
+
+    [stroke]:not([stroke="none"]) {
+      stroke: @TextBody;
+    }
+  }
+
+  /* ---------- Footer (CTA only, pinned to the bottom) ---------- */
   .footer {
     display: flex;
     flex-direction: column;
@@ -320,316 +879,7 @@
     padding: 16px;
     background: @DialogBackground;
     box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.04);
-
-    .couponsSection {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      background: #EDECE9;// hardcoded for now , need to remove after desginer's input
-      padding: 12px;
-      border-radius: 4px;
-
-      .couponToggle {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-
-        > svg {
-          flex-shrink: 0;
-        }
-
-        .couponTitleText {
-          color: @TextHeading;
-          font-weight: 600;
-          line-height: 130%;
-          flex: 1;
-        }
-
-        .appliedCouponContent {
-          display: flex;
-          flex: 1;
-          flex-direction: column;
-          align-items: flex-start;
-          min-width: 0;
-          gap: 4px;
-        }
-
-        .showMoreCouponsBtn,
-        .hideCouponsBtn,
-        .removeAppliedCouponBtn {
-          padding: 0;
-          border: 0;
-          background: transparent;
-          color: @ButtonLink;
-          cursor: pointer;
-          font-weight: 500;
-        }
-
-        .showMoreCouponsBtn {
-          font-size: 14px;
-          line-height: 130%;
-          text-align: left;
-        }
-
-        .hideCouponsBtn,
-        .removeAppliedCouponBtn {
-          flex-shrink: 0;
-          font-size: 14px;
-          line-height: 140%;
-        }
-
-        .removeAppliedCouponBtn {
-          &:disabled {
-            cursor: not-allowed;
-            opacity: 0.5;
-          }
-        }
-
-        .couponToggleBtn {
-          height: 40px;
-          background: transparent;
-          color: @ButtonLink;
-          border-radius: 8px;
-          cursor: pointer;
-          font-weight: 600;
-          font-size: 14px;
-          font-weight: 500;
-        }
-      }
-
-      .couponInputRow {
-        display: flex;
-        gap: 8px;
-      }
-
-      .couponInput {
-        flex: 1;
-        padding: 16px;
-        border-radius: 4px;
-        background: @ThemePageBackground;
-      }
-
-      .couponApplyBtn {
-        display: flex;
-        padding: 12px 16px;
-        justify-content: center;
-        align-items: center;
-        gap: 14px;
-        border: 1px solid @ButtonPrimary;
-        border-radius: 4px;
-        background: @ButtonSecondary;
-        color: @ButtonPrimary;
-        cursor: pointer;
-        font-size: 12px;
-        font-weight: 500;
-      }
-
-      .couponError {
-        color: @ErrorText;
-        font-size: 12px;
-        font-weight: 400;
-        line-height: 140%;
-      }
-
-      .couponListTitleWrapper {
-        display: flex;
-        flex-direction: column;
-        background: @PageBackground;
-        border-radius: 4px;
-        overflow: hidden;
-      }
-
-      .couponSectionTitle {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        padding: 12px 0;
-        margin: 0;
-        font-size: 12px;
-        font-weight: 600;
-        line-height: 140%;
-        text-transform: uppercase;
-        color: @TextHeading;
-      }
-
-      .bestOfferContainer {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        background-color: @HighlightColor;
-        max-height: 280px;
-        overflow-y: auto;
-        padding: 0 0 8px;
-      }
-
-      .offerCard {
-        padding: 16px;
-        display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        background-color: @PageBackground;
-      }
-
-      .offerCardHeader {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        width: 100%;
-        gap: 12px;
-      }
-
-      .offerCardTitleCol {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        min-width: 0;
-      }
-
-      .offerCardCodeTitle {
-        color: @TextHeading;
-        font-size: 16px;
-        font-weight: 600;
-        line-height: 140%;
-        word-break: break-word;
-      }
-
-      .offerCardSubtitle {
-        margin-top: 4px;
-        font-size: 12px;
-        font-weight: 500;
-        line-height: 140%;
-        color: @SuccessText;
-      }
-
-      .offerCardSubtitleWarn {
-        color: @ErrorText;
-      }
-
-      .offerCardApplyBtn,
-      .offerCardRemoveBtn {
-        flex-shrink: 0;
-        padding: 4px;
-        font-size: 12px;
-        font-weight: 600;
-        line-height: 140%;
-        text-transform: uppercase;
-        text-align: center;
-        white-space: nowrap;
-        color: @ButtonLink;
-        background: transparent;
-        border: none;
-        cursor: pointer;
-
-        &:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
-      }
-
-      .offerCardDivider {
-        width: 100%;
-        margin: 12px 0;
-        border: 0;
-        border-top: 1px dashed @DividerStokes;
-      }
-
-      .offerCardExpires {
-        width: 100%;
-        margin: 0;
-        font-size: 12px;
-        font-weight: 400;
-        line-height: 140%;
-        color: @TextLabel;
-      }
-
-      .noCouponsAvailable {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding: 16px 12px 8px;
-      }
-
-      .noCouponsIconWrap {
-        padding: 16px 0;
-
-        svg {
-          display: block;
-        }
-      }
-
-      .noCouponsTextCol {
-        display: flex;
-        flex-direction: column;
-        text-align: center;
-        gap: 8px;
-      }
-
-      .noCouponsHeading {
-        margin: 0;
-        color: @TextHeading;
-        font-size: 16px;
-        font-style: normal;
-        font-weight: 600;
-        line-height: 140%;
-      }
-
-      .noCouponsBody {
-        margin: 0;
-        color: @TextLabel;
-        font-size: 12px;
-        font-style: normal;
-        font-weight: 400;
-        line-height: 140%;
-      }
-
-    }
-
-    .billSummary {
-      margin: 12px 0;
-      border: 1px solid @OverlayPopupDividerStroke;
-      border-radius: 4px;
-
-      .billSummaryToggle {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        background: #fff;
-        padding: 10px 12px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-
-      .billSummaryToggleArrow {
-        display: inline-block;
-        width: 8px;
-        height: 8px;
-        border: solid @TextHeading;
-        border-width: 0 2px 2px 0;
-        transform: rotate(45deg);
-        transition: transform 0.2s ease;
-      }
-
-      .billSummaryToggleArrowOpen {
-        transform: rotate(-135deg);
-      }
-
-      .priceSummaryContainer {
-        border: none;
-      }
-    }
-
-    .summaryRow {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
-      color: @TextHeading;
-    }
-
-    .summaryTotal {
-      font-weight: 700;
-    }
+    flex-shrink: 0;
 
     .actions {
       display: flex;
@@ -637,7 +887,7 @@
 
       button {
         display: flex;
-        height: 40px;
+        height: 48px;
         padding: 12px 16px;
         justify-content: center;
         align-items: center;
@@ -646,26 +896,38 @@
       }
     }
 
+    .outOfStockActions {
+      flex-wrap: wrap;
+
+      button {
+        flex: 1 1 calc(50% - 6px);
+      }
+
+      button:nth-child(3) {
+        flex-basis: 100%;
+      }
+    }
+
     .primaryCta {
       width: 100%;
-      height: 40px;
+      height: 48px;
       padding: 12px 16px;
       border: 1px solid @ButtonPrimary;
       background: @ButtonPrimary;
       color: @ThemeAccentL5;
-      border-radius: @ButtonRadius;
+      border-radius: 4px;
       cursor: pointer;
       font-weight: 500;
-      font-size: 12px;
+      font-size: 14px;
       text-transform: uppercase;
       letter-spacing: -0.24px;
       line-height: 16px;
       white-space: nowrap;
-    }
-
-    .primaryCta:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
+      line-height: 140%;
+      &:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
     }
 
     .secondaryCta {
@@ -675,31 +937,727 @@
       border: 1px solid @ButtonPrimary;
       background: @ButtonSecondary;
       color: @ButtonPrimary;
-      border-radius: @ButtonRadius;
+      border-radius: 4px;
       cursor: pointer;
-      font-weight: 500;
       font-size: 14px;
+      font-weight: 500;
+      line-height: 16px;
+      text-transform: uppercase;
+      line-height: 140%;
+    }
+  }
+
+  /* ---------- Coupon strip (scrolls with the cart content) ---------- */
+  .couponsSection {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .couponDrawerModal {
+    width: 440px !important;
+    max-width: 440px !important;
+    height: 100dvh;
+
+    @media @tablet {
+      width: 400px !important;
+      max-width: 400px !important;
     }
 
+    @media @mobile {
+      width: 100vw !important;
+      max-width: 100vw !important;
+    }
+  }
 
-    .primaryCta:disabled {
-      opacity: 0.6;
+  .couponDrawerBody {
+    height: 100%;
+    max-height: none;
+    overflow: hidden;
+  }
+
+  .couponDrawer {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: @HighlightColor;
+  }
+
+  .couponDrawerHeader {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 68px;
+    padding: 0 20px;
+    border-bottom: 1px solid @DividerStokes;
+    background: @DialogBackground;
+    flex-shrink: 0;
+
+    h2 {
+      margin: 0;
+      color: @TextHeading;
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 140%;
+    }
+  }
+
+  .couponDrawerBackBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: @TextHeading;
+    cursor: pointer;
+
+    svg {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  .couponDrawerContent {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 16px;
+    overflow-y: auto;
+
+    .couponInputRow {
+      border-radius: 6px;
+    }
+
+    .couponListTitleWrapper {
+      gap: 12px;
+      overflow: visible;
+      background: transparent;
+    }
+
+    .bestOfferContainer {
+      max-height: none;
+      padding: 0;
+      overflow: visible;
+    }
+
+    .offerCard {
+      border-radius: 8px;
+    }
+  }
+
+  .couponOfferSection {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    > h3 {
+      margin: 0;
+      color: @TextLabel;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 140%;
+      text-align: center;
+    }
+  }
+
+  .couponStrip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: @DialogBackground;
+    padding: 16px;
+    border-radius: 8px;
+
+    .couponStripIconContainer {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      width: 24px;
+      height: 24px;
+    }
+
+    .couponStripIcon {
+      display: block;
+      width: 24px;
+      height: 24px;
+      object-fit: contain;
+    }
+
+    .appliedCouponStripIcon {
+      position: static;
+    }
+
+    .couponStripContent {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .couponStripTitle {
+      color: @TextHeading;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 130%;
+
+      strong {
+        font-weight: 700;
+      }
+    }
+
+    .viewAllCouponsBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: @ButtonLink;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .viewAllCouponsArrow {
+      font-size: 15px;
+      line-height: 1;
+    }
+
+    .couponStripActionBtn {
+      flex-shrink: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: @ButtonLink;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+  }
+
+  .couponInputRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 16px;
+    border: 1px solid @OverlayPopupDividerStroke;
+    border-radius: 6px;
+    background: @DialogBackground;
+    box-sizing: border-box;
+
+    input {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: @TextHeading;
+      font-family: inherit;
+      font-size: 14px;
+
+      &::placeholder {
+        color: @TextLabelPlaceholder;
+      }
+
+      &:disabled {
+        cursor: not-allowed;
+      }
+    }
+  }
+
+  .couponInputWrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    padding: 16px;
+    border-radius: 8px;
+    background: @PageBackground;
+    box-sizing: border-box;
+  }
+
+  .couponInputError {
+    border-color: @ErrorText;
+  }
+
+  .couponApplyBtn {
+    align-self: stretch;
+    border: 0;
+    background: transparent;
+    color: @ButtonPrimary;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+
+    &:disabled {
+      opacity: 0.5;
       cursor: not-allowed;
     }
-
-    .secondaryCta {
-      width: 100%;
-      height: 48px;
-      padding: 12px 16px;
-      border: 1px solid @ButtonPrimary;
-      background: @ButtonSecondary;
-      color: @ButtonPrimary;
-      border-radius: @ButtonRadius;
-      cursor: pointer;
-      font-weight: 500;
-      font-size: 12px;
-    }
-
-    
   }
+
+  .couponError {
+    color: @ErrorText;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 140%;
+  }
+
+  .couponListTitleWrapper {
+    display: flex;
+    flex-direction: column;
+    background: @PageBackground;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .bestOfferContainer {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background-color: @HighlightColor;
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 0 0 8px;
+  }
+
+  .offerCard {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    background-color: @PageBackground;
+  }
+
+  .offerCardHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: 12px;
+  }
+
+  .offerCardTitleCol {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .offerCardCodeTitle {
+    color: @TextHeading;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 140%;
+    word-break: break-word;
+  }
+
+  .offerCardSubtitle {
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 140%;
+    color: @SuccessText;
+  }
+
+  .offerCardSubtitleWarn {
+    color: @ErrorText;
+  }
+
+  .offerCardApplyBtn,
+  .offerCardRemoveBtn {
+    flex-shrink: 0;
+    padding: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 140%;
+    text-transform: uppercase;
+    text-align: center;
+    white-space: nowrap;
+    color: @ButtonLink;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  .offerCardDivider {
+    width: 100%;
+    margin: 12px 0;
+    border: 0;
+    border-top: 1px dashed @DividerStokes;
+  }
+
+  .offerCardExpires {
+    width: 100%;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 140%;
+    color: @TextLabel;
+  }
+
+  .noCouponsAvailable {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 12px 8px;
+  }
+
+  .noCouponsIconWrap {
+    padding: 16px 0;
+
+    svg {
+      display: block;
+    }
+  }
+
+  .noCouponsTextCol {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    gap: 8px;
+  }
+
+  .noCouponsHeading {
+    margin: 0;
+    color: @TextHeading;
+    font-size: 16px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 140%;
+  }
+
+  .noCouponsBody {
+    margin: 0;
+    color: @TextLabel;
+    font-size: 12px;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 140%;
+  }
+
+  /* ---------- Price summary (always visible) ---------- */
+  .priceSummary {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: @PageBackground;
+    padding: 16px;
+    border-radius: 8px;
+  }
+
+  .priceSummaryHeader {
+    color: @TextHeading;
+    font-size: 12px;
+    font-weight: 500;
+    text-transform: uppercase;
+    line-height: 140%;
+  }
+
+  .priceSummaryRows {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .summaryRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: @TextHeading;
+    font-weight: 400;
+    line-height: 140%;
+  }
+
+  .summaryLabel {
+    color: @TextBody;
+  }
+
+  .summaryAmount {
+    color: @TextHeading;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .summaryRowCredit {
+    .summaryAmount {
+      color: @SuccessText;
+    }
+  }
+
+  .summaryDivider {
+    height: 1px;
+    background: @OverlayPopupDividerStroke;
+    margin: 1px 0;
+  }
+
+  .summaryTotal {
+    font-size: 14px;
+    font-weight: 700;
+
+    .summaryLabel,
+    .summaryAmount {
+      color: @TextHeading;
+      font-weight: 700;
+    }
+  }
+}
+
+.sizeModalContainer,
+.confirmModalContainer {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.sizeModalContainer {
+  min-height: 100px;
+  max-height: 720px;
+  overflow: auto;
+
+  @media @desktop {
+    width: 500px;
+    min-width: 500px;
+    max-width: 500px;
+  }
+}
+
+.confirmModalHeader {
+  padding: 16px !important;
+  border-bottom: 1px solid @OverlayPopupDividerStroke;
+}
+
+.sizeModalHeader {
+  align-items: flex-start;
+  padding: 16px;
+  background: transparent;
+
+  // The shared modal renders its close control as the final header child.
+  // Anchor it within this header without changing other modal instances.
+  > div:last-child {
+    position: absolute;
+    top: 16px;
+    inset-inline-end: 16px;
+    z-index: 1;
+  }
+}
+
+.sizeModalTitle {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sizeModalProduct {
+  display: flex;
+  gap: 16px;
+  min-width: 0;
+}
+
+.sizeModalImage {
+  width: 90px;
+  height: 112.5px;
+  flex: 0 0 90px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: @ThemePageBackground;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+}
+
+.sizeModalProductInfo {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  color: @TextHeading;
+  line-height: 140%;
+}
+
+.sizeModalBrand {
+  margin-inline-end: 20px;
+  margin-bottom: 8px;
+  color: @TextHeading;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sizeModalName {
+  margin-inline-end: 20px;
+  color: @TextBody;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.sizeModalPrice {
+  margin-top: 8px;
+  color: @TextHeading;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sizeModalBody {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sizeModalLabel {
+  color: @TextHeading;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sizeModalOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sizeOption {
+  position: relative;
+  min-width: 50px;
+  height: 50px;
+  padding: 12px;
+  border: 1px solid @OverlayPopupDividerStroke;
+  border-radius: 4px;
+  background: @DialogBackground;
+  color: @ButtonPrimary;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sizeOptionSelected {
+  border-color: @ButtonPrimary;
+  color: @ButtonPrimary;
+}
+
+.sizeOptionDisabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+
+  svg {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 0;
+    width: 100%;
+    height: 100%;
+
+    line {
+      stroke: @DividerStokes;
+      stroke-width: 1;
+    }
+  }
+}
+
+.sizeModalError {
+  width: 100%;
+  min-height: 22px;
+  padding: 0 0 4px;
+  color: @ErrorText;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 140%;
+  text-align: left;
+}
+
+.sizeModalFooter {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid @OverlayPopupDividerStroke;
+  padding: 16px 16px 24px;
+  background: transparent;
+  cursor: pointer;
+
+  .updateSizeButton {
+    border-radius: @ButtonRadius;
+    padding: 14px 0;
+    background: @ButtonPrimary;
+    color: @ThemeAccentL5;
+    cursor: pointer;
+    text-align: center;
+    text-transform: capitalize;
+  }
+}
+
+.sizeModalFooterDisabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.confirmModalBody {
+  padding: 20px 24px 24px;
+
+  p {
+    margin: 0;
+    color: @TextBody;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+}
+
+.confirmModalActions {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  margin-top: 24px;
+}
+
+.confirmCancelBtn,
+.confirmActionBtn {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
+.confirmCancelBtn {
+  border: 1px solid @ButtonPrimary;
+  background: @ButtonSecondary;
+  color: @ButtonPrimary;
+}
+
+.confirmActionBtn {
+  border: 1px solid @ButtonPrimary;
+  background: @ButtonPrimary;
+  color: @ThemeAccentL5;
 }

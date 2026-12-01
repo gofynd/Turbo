@@ -10,7 +10,7 @@ import React, {
 import styles from "../styles/sections/product-description.less";
 import { useGlobalStore, useFPI, useGlobalTranslation } from "fdk-core/utils";
 import { FDKLink, BlockRenderer } from "fdk-core/components";
-import { useParams, useLocation, useSearchParams } from "react-router-dom";
+import { useParams, useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import OutsideClickHandler from "react-outside-click-handler";
 import FyButton from "@gofynd/theme-template/components/core/fy-button/fy-button";
 import "@gofynd/theme-template/components/loader/loader.css";
@@ -96,6 +96,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
   const addToCartBtnRef = useRef(null);
   const params = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const isPDP = /^(?:\/[a-zA-Z-]+)?\/product\/[^/]+\/?$/i.test(
@@ -466,8 +467,15 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
     if (size?.quantity === 0 && !isMto) {
       return;
     }
-    // setSelectedSize(size?.value);
     setCurrentSize(size);
+    if (isPDP && size?.value) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.set("size", size.value);
+      navigate(
+        { search: nextParams.toString(), hash: location.hash },
+        { replace: true, state: location.state, preventScrollReset: true }
+      );
+    }
     setShowSizeDropdown(false);
     if (size?.is_bundle_item) {
       fetchBundlesByChild({ size: size.value });
@@ -1458,6 +1466,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
                               <DeliveryInfo
                                 className={styles.deliveryInfoBlock}
                                 isLoading={isCountryDetailsLoading}
+                                isPriceLoading={isLoadingPriceBySize}
                                 pincode={pincode}
                                 deliveryPromise={
                                   productPriceBySlug?.delivery_promise
@@ -1761,6 +1770,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
             deliveryInfoProps={{
               fpi,
               isLoading: isCountryDetailsLoading,
+              isPriceLoading: isLoadingPriceBySize,
               pincode,
               deliveryPromise: productPriceBySlug?.delivery_promise,
               selectPincodeError,
@@ -1776,6 +1786,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
               setPincodeErrorMessage,
               showLogo: blockProps.show_logo,
               isCrossBorderOrder,
+              availableFOCount,
             }}
             quantityControllerProps={{
               singleItemDetails,

@@ -7,6 +7,10 @@ import {
 } from "../../theme/queries/checkoutQuery";
 import { CART_DETAILS } from "../../theme/queries/cartQuery";
 import { isUserLoggedIn } from "../utils/wishlist-utils";
+import {
+  consumeConfirmation,
+  requestConfirmation,
+} from "../utils/confirmation-utils";
 
 export const paymentActions = [
   {
@@ -687,6 +691,11 @@ export const paymentActions = [
           description:
             "UPI VPA/ID for UPI payments (optional - required only for UPI)",
         },
+        confirmation_token: {
+          type: "string",
+          description:
+            "Token returned by the previous call of this tool. Pass it only after the shopper has explicitly confirmed.",
+        },
       },
     },
     handler: async ({
@@ -695,13 +704,42 @@ export const paymentActions = [
       address_id = null,
       payment_mode = null,
       upi_vpa = null,
+      confirmation_token = null,
     }) => {
+      // Placing an order needs the shopper's explicit confirmation first.
+      const confirmationArgs = {
+        cart_id,
+        buy_now,
+        address_id,
+        payment_mode,
+        upi_vpa,
+      };
+      if (
+        !consumeConfirmation(
+          "checkout_and_pay",
+          confirmationArgs,
+          confirmation_token
+        )
+      ) {
+        return requestConfirmation(
+          "checkout_and_pay",
+          confirmationArgs,
+          `Ready to place your order${
+            payment_mode ? ` with ${payment_mode}` : ""
+          }. Shall I go ahead?`,
+          {
+            payment_mode: payment_mode || "payment method selected on checkout",
+            buy_now,
+          }
+        );
+      }
+
       console.log("🚀 [CHECKOUT PAY - API_DIRECT] Starting checkout_and_pay", {
         provided_cart_id: cart_id,
         buy_now: buy_now,
         address_id: address_id,
         payment_mode: payment_mode,
-        upi_vpa: upi_vpa,
+        has_upi_vpa: Boolean(upi_vpa),
         timestamp: new Date().toISOString(),
         version: "API_DIRECT_V2",
       });
@@ -770,7 +808,6 @@ export const paymentActions = [
           aggregatorName: aggregatorName,
           paymentIdentifier: paymentIdentifier,
           merchantCode: merchantCode,
-          urlParamsRaw: Object.fromEntries(urlParams.entries()),
         });
 
         // Validation and fallback for missing IDs
@@ -1012,7 +1049,6 @@ export const paymentActions = [
           // Validate UPI VPA (following usePayment.jsx)
           try {
             console.log("🔍 [CHECKOUT PAY] UPI Validation input:", {
-              upi_vpa: vpa,
               aggregator: selectedPaymentOption.aggregator_name,
               selectedPaymentOption: selectedPaymentOption,
             });

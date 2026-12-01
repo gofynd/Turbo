@@ -19,6 +19,7 @@ import {
 } from "../../queries/authQuery";
 import { USER_DATA_QUERY } from "../../queries/libQuery";
 import { useSnackbar } from "./hooks";
+import { clearHeaderCountrySwitch } from "../header-country-switch";
 import {
   isRunningOnClient,
   getLocalizedRedirectUrl,
@@ -316,6 +317,8 @@ export const useAccounts = ({ fpi }) => {
             try {
               localStorage.removeItem("selectedAddress");
               localStorage.removeItem("fynd_guest_pincode");
+              // The next session starts without a pending header country switch.
+              clearHeaderCountrySwitch();
               // Clear location cookie so FPI/bootstrap does not re-populate location after redirect
               removeCookie("app_location_details");
               // Prevent "Deliver to" modal from auto-opening until user navigates to home page

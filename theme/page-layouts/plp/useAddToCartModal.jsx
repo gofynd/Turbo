@@ -26,6 +26,12 @@ import {
   translateDynamicLabel,
   convertUTCDateToLocalDate,
   formatLocale,
+  getCartQuantity,
+  MAX_CART_QUANTITY,
+  CART_QUANTITY_MESSAGE,
+  readCurrentCart,
+  withCartQuantityLock,
+  hasDeliveryLocation,
 } from "../../helper/utils";
 
 const useAddToCartModal = ({ fpi, pageConfig }) => {
@@ -110,7 +116,17 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
         setCurrentFO(selectedProductPrice?.fulfillment_option || {});
         setFulfillmentOptions(productPriceList);
 
-        if (isEmptyOrNull(selectedProductPrice)) {
+        if (
+          isEmptyOrNull(selectedProductPrice) &&
+          !hasDeliveryLocation(locationDetails, currentPincode)
+        ) {
+          // No pincode entered yet. Some channels (e.g. Price Factory) require a
+          // pincode and return no items without one; that is not an unserviceable
+          // response, so ask for a pincode on checkout instead of erroring here.
+          // The add-to-cart buttons treat a falsy value as blocked, so use true.
+          setPincodeErrorMessage("");
+          fpi.custom.setValue("is_serviceable", true);
+        } else if (isEmptyOrNull(selectedProductPrice)) {
           setPincodeErrorMessage(
             productPriceWithFO?.errors?.[0]?.message ||
               t("resource.product.product_not_serviceable")
@@ -128,7 +144,15 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
         setPincodeErrorMessage("");
       }
     },
-    [slug, currentPincode, selectedSize, productData?.product, fpi, t]
+    [
+      slug,
+      currentPincode,
+      selectedSize,
+      productData?.product,
+      fpi,
+      t,
+      locationDetails,
+    ]
   );
 
   const fetchProductData = useCallback(
@@ -309,6 +333,24 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
 
       // Skip mandatory pincode check when international is enabled and seller country != location country
       if (!isCrossBorderOrder) {
+        // No price items because no location was entered yet: ask for one.
+        if (
+          !pageConfig?.mandatory_pincode &&
+          isEmptyOrNull(productData?.productPrice) &&
+          !hasDeliveryLocation(locationDetails, currentPincode)
+        ) {
+          if (isServiceability) {
+            // No pincode input in this mode: pick a location, then reopen.
+            fpi.custom.setValue("isServiceabilityModalOpen", true);
+            isOpenPending.current = true;
+            setIsOpen(false);
+          } else {
+            setPincodeErrorMessage(t("resource.product.enter_valid_location"));
+            setPincodeShakeTrigger((currentTrigger) => currentTrigger + 1);
+          }
+          showSnackbar(t("resource.product.enter_valid_location"), "error");
+          return;
+        }
         const draftPincode = currentPincode?.trim?.() || "";
         const hasEnteredPincode = Boolean(draftPincode);
         const hasUnverifiedPincode =
@@ -387,7 +429,13 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
           },
         };
 
-        return fpi.executeGQL(ADD_TO_CART, payload).then((outRes) => {
+        return withCartQuantityLock(fpi, async () => {
+          const cart = buyNow ? { items: [] } : await readCurrentCart(fpi);
+          if (getCartQuantity(cart) + (Number(quantity) || 1) > MAX_CART_QUANTITY) {
+            throw new Error(CART_QUANTITY_MESSAGE);
+          }
+          return fpi.executeGQL(ADD_TO_CART, payload, { skipCache: true });
+        }).then((outRes) => {
           if (!outRes?.data?.AddItemsToCart?.["magic-checkout"]) {
             if (outRes?.data?.addItemsToCart?.success) {
               if (!buyNow) fetchCartDetails(fpi);
@@ -415,6 +463,8 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
           }
           triggerMiniCartOpen();
           return outRes;
+        }).catch((error) => {
+          showSnackbar(error.message || t("resource.common.add_cart_failure"), "error");
         });
       }
     },
@@ -430,7 +480,10 @@ const useAddToCartModal = ({ fpi, pageConfig }) => {
       fetchCartDetails,
       showSnackbar,
       navigate,
-      triggerMiniCartOpen
+      triggerMiniCartOpen,
+      locationDetails,
+      isServiceability,
+      isCrossBorderOrder,
     ]
   );
 

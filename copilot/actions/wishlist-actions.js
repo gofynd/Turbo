@@ -1,4 +1,8 @@
 import { extractProductsFromCurrentPage } from "../utils/product-utils.js";
+import {
+  consumeConfirmation,
+  requestConfirmation,
+} from "../utils/confirmation-utils";
 import { spaNavigate } from "../../theme/helper/utils";
 import { FOLLOWED_PRODUCTS_ID } from "../../theme/queries/wishlistQuery";
 import {
@@ -859,9 +863,14 @@ Try saying "add the [number] product from wishlist to cart" where [number] is be
           description: "Confirmation to clear the wishlist",
           default: false,
         },
+        confirmation_token: {
+          type: "string",
+          description:
+            "Token returned by the previous call of this tool. Pass it only after the shopper has explicitly confirmed.",
+        },
       },
     },
-    handler: async ({ confirm = false }) => {
+    handler: async ({ confirm = false, confirmation_token = null }) => {
       try {
         console.log("🗑️ [CLEAR WISHLIST] Starting wishlist clearance", {
           confirm,
@@ -878,18 +887,16 @@ Try saying "add the [number] product from wishlist to cart" where [number] is be
           };
         }
 
-        if (!confirm) {
-          return {
-            success: false,
-            message:
-              "Are you sure you want to clear your entire wishlist? This action cannot be undone. Please confirm to proceed.",
-            action_required: "confirmation_required",
-            data: {
-              required_action: "Set confirm parameter to true",
+        if (!consumeConfirmation("clear_wishlist", {}, confirmation_token)) {
+          return requestConfirmation(
+            "clear_wishlist",
+            {},
+            "Are you sure you want to clear your entire wishlist? This action cannot be undone. Please confirm to proceed.",
+            {
               warning:
                 "This will remove all items from your wishlist permanently",
-            },
-          };
+            }
+          );
         }
 
         // Get current wishlist data

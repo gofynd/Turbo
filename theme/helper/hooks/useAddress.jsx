@@ -9,6 +9,8 @@ import {
 import { LOCALITY } from "../../queries/logisticsQuery";
 import { useSnackbar } from "./hooks";
 import { capitalize } from "../utils";
+import { getAddressInput } from "../address-input";
+
 export const useAddress = ({ fpi }) => {
   const { t } = useGlobalTranslation("translation");
   const { showSnackbar } = useSnackbar();
@@ -74,9 +76,7 @@ export const useAddress = ({ fpi }) => {
       obj.country = obj.country.display_name || obj.country.name || obj.country.iso2 || String(obj.country);
     }
     const payload = {
-      address2Input: {
-        ...obj,
-      },
+      address2Input: getAddressInput(obj, { isNew: true }),
     };
     return fpi.executeGQL(ADD_ADDRESS, payload);
   };
@@ -97,9 +97,7 @@ export const useAddress = ({ fpi }) => {
     if (add?.meta === null) delete add.meta;
     const payload = {
       id: addressId,
-      address2Input: {
-        ...add,
-      },
+      address2Input: getAddressInput(add),
     };
 
     return fpi.executeGQL(UPDATE_ADDRESS, payload);

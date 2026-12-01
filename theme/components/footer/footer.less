@@ -207,9 +207,7 @@
         border-radius: 12px;
       }
 
-      @media @mobile {
-        flex-direction: column;
-        align-items: normal;
+      @media @tablet {
         width: 100%;
         min-width: 0;
         box-sizing: border-box;
@@ -217,7 +215,7 @@
         .listData,
         .footerSupportData,
         .footerEmailCnt {
-          width: 100%;
+          max-width: 100%;
           min-width: 0;
         }
 
@@ -240,6 +238,21 @@
 
         .detail {
           display: block;
+        }
+      }
+
+      @media @tablet-strict {
+        column-gap: 24px;
+      }
+
+      @media @mobile {
+        flex-direction: column;
+        align-items: normal;
+
+        .listData,
+        .footerSupportData,
+        .footerEmailCnt {
+          width: 100%;
         }
       }
 

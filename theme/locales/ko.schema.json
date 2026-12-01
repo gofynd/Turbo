@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "푸터 로고 최대 높이(모바일)",
         "footer_logo_max_height_desktop": "바닥글 로고 최대 높이(데스크톱)",
         "open_same_tab": "같은 탭에서 소셜 링크를 엽니 다",
-        "open_same_tab_info": "새로운 탭 대신 동일한 탭에서 소셜 미디어 링크를 열려면 이것을 확인하십시오."
+        "open_same_tab_info": "새로운 탭 대신 동일한 탭에서 소셜 미디어 링크를 열려면 이것을 확인하십시오.",
+        "footer_nav_link_target": "푸터 내비게이션 링크 열기 위치",
+        "footer_nav_link_target_info": "푸터 메뉴 링크가 열릴 위치를 선택하세요. '소셜 링크 설정 따르기'는 이전 동작을 유지합니다: '같은 탭에서 소셜 링크를 엽니 다'이(가) 선택되어 있으면 푸터 링크가 새 탭에서 열립니다.",
+        "footer_nav_link_target_inherit": "소셜 링크 설정 따르기",
+        "footer_nav_link_target_same_tab": "같은 탭",
+        "footer_nav_link_target_new_tab": "새 탭"
       },
       "cart_and_button_configuration": {
         "cart_options": "장바구니 옵션",

@@ -4,6 +4,7 @@ import { FDKLink } from "fdk-core/components";
 import { convertActionToUrl, useGlobalTranslation } from "fdk-core/utils";
 import styles from "./styles/navigation.less";
 import HamburgerIcon from "../../assets/images/hamburger.svg";
+import BackArrow from "../../assets/images/back.svg";
 import CloseIcon from "../../assets/images/close.svg";
 import ArrowDownIcon from "../../assets/images/arrow-down.svg";
 import UserIcon from "../../assets/images/user.svg";
@@ -16,10 +17,35 @@ import MegaMenuLarge from "./mega-menu-large";
 import FyImage from "@gofynd/theme-template/components/core/fy-image/fy-image";
 import "@gofynd/theme-template/components/core/fy-image/fy-image.css";
 
+function getMobileFooterPaths(config, origin) {
+  const defaults = {
+    home: "/",
+    search: "__search__",
+    wishlist: "/wishlist",
+    cart: "/cart/bag",
+    account: "/profile/profile-tabs",
+  };
+  return Object.entries(defaults).flatMap(([id, fallback]) => {
+    const configured = config?.[`mobile_${id}_route`];
+    const route =
+      (typeof configured === "string" && configured.trim()) || fallback;
+    if (route === "__search__") return [];
+    try {
+      const url = new URL(route, `${origin}/`);
+      return url.origin === origin && ["http:", "https:"].includes(url.protocol)
+        ? [url.pathname.replace(/\/+$/, "") || "/"]
+        : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 function Navigation({
   fallbackLogo,
   reset,
   isSidebarNav,
+  onBack,
   maxMenuLength = 0,
   customClass = {},
   navigationList,
@@ -42,6 +68,18 @@ function Navigation({
   const [l3FlyoutStyle, setL3FlyoutStyle] = useState({});
   const [isClient, setIsClient] = useState(false);
   const prevPathnameRef = useRef(location.pathname);
+  const mobileFooterEnabled =
+    isClient &&
+    globalConfig?.show_mobile_icons &&
+    !location.pathname.startsWith("/cart/checkout") &&
+    !location.pathname.startsWith("/payment/");
+  const mobileFooterPaths = mobileFooterEnabled
+    ? getMobileFooterPaths(globalConfig, window.location.origin)
+    : [];
+  const hideSidebarWishlist = mobileFooterPaths.includes("/wishlist");
+  const hideSidebarAccount = mobileFooterPaths.some(
+    (path) => path === "/profile" || path === "/profile/profile-tabs"
+  );
 
   const handleMouseEnter = (index) => {
     setActiveItem(index);
@@ -414,12 +452,17 @@ function Navigation({
       <button
         className={`${styles.icon} ${styles.flexCenter}`}
         style={{ display: isSidebarNav ? "flex" : "none" }}
-        onClick={openSidebarNav}
-        aria-label="open navigation"
+        type="button"
+        onClick={onBack || openSidebarNav}
+        aria-label={onBack ? t("resource.common.back") : "open navigation"}
       >
-        <HamburgerIcon
-          className={`${styles.hamburgerIcon} ${styles.menuIcon}`}
-        />
+        {onBack ? (
+          <BackArrow className={`${styles.backIcon} ${styles.menuIcon}`} />
+        ) : (
+          <HamburgerIcon
+            className={`${styles.hamburgerIcon} ${styles.menuIcon}`}
+          />
+        )}
       </button>
       {/* Sidebar If */}
       <div>
@@ -679,7 +722,7 @@ function Navigation({
             <button
               type="button"
               className={`${styles["sidebar__footer--item"]} ${styles.account} ${styles.flexAlignCenter} ${styles.fontBody} h5 ${
-                globalConfig?.show_mobile_icons && styles.hideAccountOnMobile 
+                hideSidebarAccount ? styles.hideFooterItemOnMobile : ""
               } `}
               onClick={() => {
                 checkLogin("profile_mobile");
@@ -695,7 +738,9 @@ function Navigation({
               type="button"
               className={`${styles["sidebar__footer--item"]} ${
                 styles.wishlist
-              } ${styles.flexAlignCenter} ${styles.fontBody} h5`}
+              } ${styles.flexAlignCenter} ${styles.fontBody} h5 ${
+                hideSidebarWishlist ? styles.hideFooterItemOnMobile : ""
+              }`}
               onClick={() => {
                 checkLogin("wishlist");
                 setShowSidebar(false);

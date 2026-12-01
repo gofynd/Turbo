@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Tinggi Maksimum Logo Footer (Seluler)",
         "footer_logo_max_height_desktop": "Tinggi Maksimum Logo Footer (Desktop)",
         "open_same_tab": "Buka tautan sosial di tab yang sama",
-        "open_same_tab_info": "Periksa ini untuk membuka tautan media sosial di tab yang sama, bukan yang baru"
+        "open_same_tab_info": "Periksa ini untuk membuka tautan media sosial di tab yang sama, bukan yang baru",
+        "footer_nav_link_target": "Buka tautan navigasi footer di",
+        "footer_nav_link_target_info": "Pilih tempat tautan menu footer dibuka. \"Ikuti pengaturan tautan sosial\" mempertahankan perilaku sebelumnya: tautan footer dibuka di tab baru saat \"Buka tautan sosial di tab yang sama\" dicentang.",
+        "footer_nav_link_target_inherit": "Ikuti pengaturan tautan sosial",
+        "footer_nav_link_target_same_tab": "Tab yang sama",
+        "footer_nav_link_target_new_tab": "Tab baru"
       },
       "cart_and_button_configuration": {
         "cart_options": "Opsi Keranjang",

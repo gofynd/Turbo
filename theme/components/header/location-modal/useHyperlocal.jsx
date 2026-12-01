@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useGlobalStore, useGlobalTranslation } from "fdk-core/utils";
 import {
@@ -8,16 +8,45 @@ import {
   useDeliverPromise,
 } from "../../../helper/hooks";
 import qs from "qs";
-import { ADDRESS_LIST } from "../../../queries/addressQuery";
-import { LOCALITY, DELIVERY_PROMISE } from "../../../queries/logisticsQuery";
-import { getAddressStr, isRunningOnClient } from "../../../helper/utils";
+import { loadCustomerDeliveryAddresses } from "../../../helper/hooks/useDeliveryAddressOwnership";
+import {
+  getLocationContext,
+  syncDeliveryLocation,
+  clearDeliveryLocation,
+  resolveDeliveryAddressLocation,
+  commitDeliveryCountry,
+  setLocationCookie,
+} from "./delivery-location";
+import {
+  getAddressStr,
+  isRunningOnClient,
+  removeCookie,
+} from "../../../helper/utils";
 import { refreshCurrentPageTheme } from "../../../helper/lib";
+import { hasDeliveryAddressDetails } from "../../../helper/delivery-address-selection";
+import { getAddressCountryIso } from "../../../helper/address-country";
+import {
+  markHeaderCountrySwitch,
+  clearHeaderCountrySwitch,
+  getHeaderCountrySwitch,
+} from "../../../helper/header-country-switch";
+
+import {
+  releaseAutoLocation,
+  recordAutoLocation,
+  getAutoLocationOwner,
+  ownsAutoLocation,
+} from "./auto-location-state";
 
 const PINCODE_STORAGE_KEY = "fynd_guest_pincode";
 
-// Module-level tracking to prevent duplicate API calls across multiple hook instances
-const fetchingDeliveryPromiseMap = new Map();
-const lastFetchedPincodeMap = new Map();
+const isPostLogout = () => {
+  try {
+    return isRunningOnClient() && !!sessionStorage.getItem("fdk_post_logout");
+  } catch {
+    return false;
+  }
+};
 
 const useHyperlocal = (fpi) => {
   const { t } = useGlobalTranslation("translation");
@@ -32,58 +61,33 @@ const useHyperlocal = (fpi) => {
   const locationDetails = useGlobalStore(fpi?.getters?.LOCATION_DETAILS) || {};
   const [isAddressLoading, setIsAddressLoading] = useState(true);
   const hasPincodeRestoredRef = useRef(false);
-  const isRestoringAddressRef = useRef(false);
-  // Tracks whether the initial page-load LOCALITY call is in-flight.
-  // Blocks fetchDeliveryPromise until the backend has the user's location context.
-  const localityPendingRef = useRef(false);
-  // Ensures the initial LOCALITY setup only fires once per page load.
-  const localityCalledOnLoadRef = useRef(false);
-
-  // Get unique key for this fpi instance to track fetching state
-  const fpiKey = fpi?.store?.getState
-    ? String(fpi.store.getState())
-    : "default";
   const [_, setPersistedAddress] = useLocalStorage(
     "selectedAddress",
     null,
     (value) => {
       // After logout: do not restore location from localStorage so user starts fresh
-      if (
-        value &&
-        isRunningOnClient() &&
-        sessionStorage.getItem("fdk_post_logout")
-      ) {
+      if (isPostLogout()) {
+        hasPincodeRestoredRef.current = true;
+        releaseAutoLocation(fpi);
+        clearDeliveryLocation(fpi);
+        clearPersistedPincode();
         fpi.custom.setValue("selectedAddress", null);
         setPersistedAddress(null);
         setIsAddressLoading(false);
         return;
       }
-      // Always restore full addresses (with id) from localStorage, even if a pincode-only address is already set
-      // This ensures that when page refreshes, full addresses are preserved
-      if (value && value.id) {
-        // Mark that we're restoring an address to prevent pincode persistence from interfering
-        isRestoringAddressRef.current = true;
-
-        // Always set the full address from localStorage to global store
-        // This is the source of truth for page refresh scenarios
+      if (value) {
+        // A saved map address (even without an id) takes priority over the
+        // legacy guest-pincode key so its exact coordinates survive a reload.
+        hasPincodeRestoredRef.current = true;
         fpi.custom.setValue("selectedAddress", value);
-
-        // Reset flag after a short delay to allow state to settle
-        setTimeout(() => {
-          isRestoringAddressRef.current = false;
-        }, 100);
-      } else if (value && !value.id) {
-        // If localStorage has a pincode-only address, still mark as restoring
-        // to prevent the pincode restore effect from interfering
-        isRestoringAddressRef.current = true;
-        fpi.custom.setValue("selectedAddress", value);
-        setTimeout(() => {
-          isRestoringAddressRef.current = false;
-        }, 100);
       }
       setIsAddressLoading(false);
     }
   );
+
+  // Finish hydration even when browser storage is blocked or malformed.
+  useEffect(() => setIsAddressLoading(false), []);
 
   /**
    * Persist pincode to localStorage before login redirect
@@ -130,99 +134,18 @@ const useHyperlocal = (fpi) => {
   });
 
   const isLoggedIn = useGlobalStore(fpi?.getters?.LOGGED_IN);
+  const user = useGlobalStore(fpi?.getters?.USER_DATA);
   const { address = [] } = useGlobalStore(fpi?.getters?.ADDRESS) || {};
 
   const { is_delivery_promise: isDeliveryPromise } = globalConfig;
   const { deliveryTat, isServicibilityError } = serviceabilityInfo;
 
   /**
-   * fetchDeliveryPromise - stable wrapped in useCallback to avoid recreations
-   * Note: Does NOT depend on serviceabilityInfo to prevent infinite loops
-   * Uses module-level Map to prevent concurrent duplicate calls across all hook instances
-   */
-  const fetchDeliveryPromise = useCallback(async () => {
-    // Prevent duplicate concurrent calls across all hook instances
-    if (fetchingDeliveryPromiseMap.get(fpiKey)) {
-      return;
-    }
-
-    fetchingDeliveryPromiseMap.set(fpiKey, true);
-
-    try {
-      const { data, errors } = await fpi.executeGQL(DELIVERY_PROMISE);
-
-      // ✅ True not-serviceable case (explicit backend error)
-      const notServiceableErr = errors?.find((e) => {
-        const msg = (e?.message || e?.details?.message || "")?.toLowerCase();
-        const statusCode =
-          e?.status_code || e?.statusCode || e?.extensions?.status_code;
-        return (
-          statusCode === 400 &&
-          (msg.includes("not serviceable") ||
-            msg.includes("not_serviceable") ||
-            msg.includes("location not serviceable"))
-        );
-      });
-
-      if (notServiceableErr) {
-        fpi.custom.setValue("is_serviceable", false);
-        fpi.custom.setValue("serviceabilityInfo", {
-          deliveryTat: null,
-          isServicibilityError: false,
-        });
-        return;
-      }
-
-      // ✅ Other errors = transient failure (don't mark not serviceable)
-      if (errors?.length) {
-        throw errors[0];
-      }
-
-      const promise = data?.deliveryPromise?.promise;
-
-      if (!promise) {
-        // No promise and no explicit not-serviceable error => treat as transient failure
-        // Read current serviceabilityInfo from store to preserve existing values
-        const currentState = fpi.store?.getState();
-        const currentServiceabilityInfo =
-          fpi.getters?.CUSTOM_VALUE(currentState)?.serviceabilityInfo || {};
-        fpi.custom.setValue("serviceabilityInfo", {
-          ...currentServiceabilityInfo,
-          isServicibilityError: true,
-        });
-        return;
-      }
-
-      fpi.custom.setValue("is_serviceable", true);
-      fpi.custom.setValue("serviceabilityInfo", {
-        deliveryTat: promise,
-        isServicibilityError: false,
-      });
-    } catch (error) {
-      // IMPORTANT:
-      // Do NOT mark as not serviceable on network/session failure
-      // Only set error state, but keep previous serviceability status
-      // Read current serviceabilityInfo from store to preserve existing values
-      const currentState = fpi.store?.getState();
-      const currentServiceabilityInfo =
-        fpi.getters?.CUSTOM_VALUE(currentState)?.serviceabilityInfo || {};
-      fpi.custom.setValue("serviceabilityInfo", {
-        ...currentServiceabilityInfo,
-        isServicibilityError: true,
-      });
-
-      // DO NOT change is_serviceable here - let it keep previous state
-    } finally {
-      fetchingDeliveryPromiseMap.delete(fpiKey);
-    }
-  }, [fpi, fpiKey]);
-
-  /**
    * Restore pincode from localStorage after login/page reload
    * This runs once on mount to restore the pincode that was set before login
    *
-   * IMPORTANT: Only restore pincode if there's no full address (with id) already selected.
-   * This prevents overwriting a full address that was restored from localStorage.
+   * Only restore a bare pincode when there is no address/location draft in
+   * memory or storage. Removing a guest ID must not make its details disposable.
    */
   useEffect(() => {
     // Wait for address loading to complete first
@@ -231,14 +154,6 @@ const useHyperlocal = (fpi) => {
     }
 
     if (hasPincodeRestoredRef.current) {
-      return;
-    }
-
-    // Don't run while an address is being restored from localStorage
-    // This prevents race conditions where pincode would overwrite the full address
-    // Also mark as done to prevent future runs after the restore flag is cleared
-    if (isRestoringAddressRef.current) {
-      hasPincodeRestoredRef.current = true;
       return;
     }
 
@@ -259,24 +174,17 @@ const useHyperlocal = (fpi) => {
         })()
       : null;
 
-    // wait until countryDetails is available (needed for LOCALITY)
-    // Check if we already have a full address (with id) - if so, don't overwrite with pincode-only
-    // Only restore pincode if selectedAddress is null or is pincode-only (no id)
-    // CRITICAL: Also check if localStorage has a full address - if so, don't restore pincode
     if (
       !persistedPincode ||
-      !countryDetails?.iso2 ||
-      // Don't restore pincode if we already have a full address (has id)
-      // This prevents overwriting a full address that was restored from localStorage
-      selectedAddress?.id ||
-      // Don't restore pincode if localStorage has a full address (will be restored by useLocalStorage)
-      // CRITICAL: Check this FIRST before doing anything else
-      (storedAddress && storedAddress.id)
+      hasDeliveryAddressDetails(selectedAddress) ||
+      hasDeliveryAddressDetails(storedAddress)
     ) {
       // Mark as done even if we're skipping, to prevent re-runs
       hasPincodeRestoredRef.current = true;
       return;
     }
+
+    if (!countryDetails?.iso2) return;
 
     hasPincodeRestoredRef.current = true;
 
@@ -288,7 +196,7 @@ const useHyperlocal = (fpi) => {
             const item = localStorage.getItem("selectedAddress");
             if (item && item !== "null") {
               const parsed = JSON.parse(item);
-              return parsed && parsed.id;
+              return hasDeliveryAddressDetails(parsed);
             }
             return false;
           } catch {
@@ -308,33 +216,6 @@ const useHyperlocal = (fpi) => {
 
     fpi.custom.setValue("selectedAddress", pincodeAddress);
     setPersistedAddress(pincodeAddress);
-
-    // Mark as handled so the initial-load effect below does not double-call LOCALITY.
-    localityCalledOnLoadRef.current = true;
-    // Block fetchDeliveryPromise until LOCALITY establishes the backend location context.
-    localityPendingRef.current = true;
-
-    // rebuild backend cookie/context so deliveryPromise works
-    fpi
-      .executeGQL(LOCALITY, {
-        locality: "pincode",
-        localityValue: persistedPincode,
-        country: countryDetails.iso2,
-      })
-      .then(() => {
-        // clear only after successful locality (so we can retry next time if it fails)
-        clearPersistedPincode();
-      })
-      .catch(() => {
-        // keep persisted pincode so next reload can retry
-      })
-      .finally(() => {
-        // Unblock and explicitly trigger the delivery promise now that the backend
-        // location context is established. Reset the dedup key so the call goes through.
-        localityPendingRef.current = false;
-        lastFetchedPincodeMap.delete(fpiKey);
-        fetchDeliveryPromise();
-      });
   }, [
     // ensure effect runs when country details ready and address loading is complete
     // Don't depend on selectedAddress as it causes re-runs when address is restored
@@ -347,24 +228,17 @@ const useHyperlocal = (fpi) => {
    * Persist current pincode to localStorage whenever it changes
    * This ensures pincode is saved before any page redirect (like login)
    *
-   * IMPORTANT: Only persist pincode if selectedAddress is pincode-only (no id).
+   * Only persist this fallback when selectedAddress is pincode-only.
    * If we have a full address, don't persist the pincode separately as it will
    * overwrite the full address on refresh.
    *
    * CRITICAL: Also check localStorage to see if there's already a full address stored.
-   * Don't persist pincode if localStorage has a full address, even if selectedAddress
-   * doesn't have an id yet (might be in the process of being restored).
+   * A full address or draft in storage takes priority during hydration.
    *
-   * CRITICAL: Don't persist pincode if we're currently restoring an address from localStorage.
    */
   useEffect(() => {
     // Wait for address loading to complete first
-    if (isAddressLoading) {
-      return;
-    }
-
-    // Don't persist pincode if we're currently restoring an address
-    if (isRestoringAddressRef.current) {
+    if (isAddressLoading || (isPostLogout() && !selectedAddress)) {
       return;
     }
 
@@ -385,7 +259,7 @@ const useHyperlocal = (fpi) => {
         })()
       : null;
 
-    const hasFullAddressInStorage = storedAddress && storedAddress.id;
+    const hasFullAddressInStorage = hasDeliveryAddressDetails(storedAddress);
 
     // If there's a full address in localStorage, just clear pincode and return
     // Don't do anything else - the full address will be restored by useLocalStorage
@@ -395,19 +269,16 @@ const useHyperlocal = (fpi) => {
     }
 
     const currentPincode =
-      locationDetails?.pincode || selectedAddress?.area_code;
-    const hasFullAddressInState = selectedAddress && selectedAddress.id;
+      selectedAddress?.area_code ||
+      selectedAddress?.pincode ||
+      locationDetails?.pincode;
+    const hasFullAddressInState = hasDeliveryAddressDetails(selectedAddress);
 
     // Only persist pincode if:
     // 1. We have a pincode
     // 2. We don't have a full address in state
     // 3. We don't have a full address in localStorage (already checked above)
-    // 4. We're not currently restoring an address
-    if (
-      currentPincode &&
-      !hasFullAddressInState &&
-      !isRestoringAddressRef.current
-    ) {
+    if (currentPincode && !hasFullAddressInState) {
       persistPincode(currentPincode);
     } else if (hasFullAddressInState) {
       clearPersistedPincode();
@@ -415,153 +286,135 @@ const useHyperlocal = (fpi) => {
   }, [
     locationDetails?.pincode,
     selectedAddress?.area_code,
+    selectedAddress?.pincode,
     selectedAddress?.id,
     isAddressLoading,
   ]);
 
-  /**
-   * Initial page-load LOCALITY setup.
-   *
-   * When selectedAddress is restored from localStorage the useLocalStorage callback
-   * sets isRestoringAddressRef=true, which causes the pincode-restore effect above to
-   * skip entirely — meaning LOCALITY is never called and the backend has no location
-   * context. After a few days the backend session expires, so fetchDeliveryPromise
-   * gets a stale/empty context and returns "not serviceable" even for valid pincodes.
-   *
-   * This effect re-establishes the backend context once on every page load by calling
-   * LOCALITY with the restored address, then explicitly triggers fetchDeliveryPromise
-   * only after that call completes.
-   *
-   * localityCalledOnLoadRef prevents a double-call when the pincode-restore effect
-   * above already handled LOCALITY (i.e. no address was in localStorage).
-   */
-  useEffect(() => {
-    if (isAddressLoading || !countryDetails?.iso2) return;
-    if (localityCalledOnLoadRef.current) return;
+  const updatedSelectedAddress = async (address, options = {}) => {
+    const {
+      source = "manual",
+      canApply,
+      checkPromise = !!(isServiceability && isDeliveryPromise),
+      refreshPage = true,
+    } = options;
+    if (source !== "auto" && source !== "saved-default") {
+      releaseAutoLocation(fpi);
+      if (globalConfig?.auto_detect_location)
+        fpi.custom.setValue("autoLocationStatus", "manual");
+    }
+    const owner = getAutoLocationOwner(fpi);
+    const { revision } = owner;
+    const resolved = await resolveDeliveryAddressLocation(
+      fpi,
+      address,
+      countryDetails,
+      source === "manual" && !!address?.id
+    );
+    if (owner.revision !== revision || (canApply && !canApply()))
+      return undefined;
+    const valid = () =>
+      owner.revision === revision && (!canApply || canApply());
 
-    const pincode = selectedAddress?.area_code || selectedAddress?.pincode;
-    if (!pincode) return;
-
-    localityCalledOnLoadRef.current = true;
-    localityPendingRef.current = true;
-
-    fpi
-      .executeGQL(LOCALITY, {
-        locality: "pincode",
-        localityValue: pincode,
-        country: countryDetails.iso2,
-      })
-      .then(() => {
-        clearPersistedPincode();
-      })
-      .catch(() => {
-        // Keep persisted pincode for retry on next load
-      })
-      .finally(() => {
-        localityPendingRef.current = false;
-        lastFetchedPincodeMap.delete(fpiKey);
-        fetchDeliveryPromise();
-      });
-  }, [
-    isAddressLoading,
-    countryDetails?.iso2,
-    selectedAddress?.area_code,
-    selectedAddress?.pincode,
-  ]);
+    return syncDeliveryLocation(fpi, resolved.context, {
+      force: true,
+      joinPending: source === "saved-default",
+      isStillValid: canApply || resolved.countryChanged ? valid : undefined,
+      checkPromise,
+      onLocality: () => {
+        commitDeliveryCountry(fpi, resolved);
+        if (source === "auto") recordAutoLocation(fpi, address);
+        if (source === "saved-default") {
+          releaseAutoLocation(fpi);
+          fpi.custom.setValue("autoLocationStatus", "manual");
+        }
+        fpi.custom.setValue("selectedAddress", address);
+        setPersistedAddress(address);
+        if (address?.id) {
+          clearPersistedPincode();
+          // A saved address is now the delivery choice for this country.
+          clearHeaderCountrySwitch();
+        }
+        if (!refreshPage) return;
+        const filterQuery = qs.parse(location?.search || "", {
+          ignoreQueryPrefix: true,
+        });
+        refreshCurrentPageTheme({
+          fpi,
+          router: {
+            params,
+            filterQuery,
+            pathname: location?.pathname,
+            path: location?.pathname,
+            search: location?.search,
+          },
+        });
+      },
+    });
+  };
 
   const handleLocationUpdate = async (address) => {
     if (!address) return;
-    await updatedSelectedAddress(address);
-    fpi.custom.setValue("isServiceabilityModalOpen", false);
-  };
-
-  const updatedSelectedAddress = async (address) => {
-    const response = await fetchLocality(address, {
-      meta: address?.geo_location
-        ? {
-            latitude: address.geo_location.latitude,
-            longitude: address.geo_location.longitude,
-          }
-        : {},
-    });
-
-    fpi.custom.setValue(`selectedAddress`, address);
-    setPersistedAddress(address);
-
-    // If this is a full address, clear the persisted pincode to prevent overwriting
-    if (address?.id) {
-      clearPersistedPincode();
+    const response = await updatedSelectedAddress(address);
+    if (response) {
+      fpi.custom.setValue("isServiceabilityModalOpen", false);
+      fpi.custom.setValue("serviceabilityModalSource", null);
     }
-
-    if (response?.data?.locality) {
-      const filterQuery = qs.parse(location?.search || "", {
-        ignoreQueryPrefix: true,
-      });
-      refreshCurrentPageTheme({
-        fpi,
-        router: {
-          params,
-          filterQuery,
-          pathname: location?.pathname,
-          path: location?.pathname,
-          search: location?.search,
-        },
-      });
-    }
-
     return response;
   };
 
-  const fetchLocality = (address, options) => {
-    const payload = countryDetails?.fields?.serviceability_fields.reduce(
-      (acc, field, index, fields) => {
-        if (index === fields.length - 1) {
-          const fieldKey = field === "pincode" ? "area_code" : field;
-          acc.localityValue =
-            address[fieldKey] || address.pincode || address.area_code || "";
-          acc.locality = field;
-          return acc;
-        }
-        acc[field] = address[field];
-        return acc;
-      },
-      {
-        country: countryDetails.iso2,
-      }
-    );
-
-    return fpi
-      .executeGQL(LOCALITY, payload, options)
-      .then((response) => {
-        if (response?.errors) {
-          throw response?.errors?.[0];
-        }
-        return response;
-      })
-      .catch((error) => {});
-  };
-
-  const openServiceabilityModal = () => {
+  const openServiceabilityModal = ({ source = "manual" } = {}) => {
+    fpi.custom.setValue("serviceabilityModalSource", source);
+    fpi.custom.setValue("serviceabilityModalDismissed", false);
     fpi.custom.setValue("isServiceabilityModalOpen", true);
   };
 
-  const closeServiceabilityModal = () => {
+  const closeServiceabilityModal = ({ forCheckout = false } = {}) => {
+    const live = fpi.getters.CUSTOM_VALUE?.(fpi.store?.getState?.()) || {};
+    // An explicit clear in the store must not fall back to a stale render's
+    // previously selected address.
+    const currentAddress = Object.prototype.hasOwnProperty.call(
+      live,
+      "selectedAddress"
+    )
+      ? live.selectedAddress
+      : selectedAddress;
     // Check if user has selected any address/pincode
     // selectedAddress can be:
     // 1. null/undefined - no selection
     // 2. Object with id - full address selected
     // 3. Object without id but with area_code/pincode - pincode-only selected (valid selection)
     const hasAnySelection =
-      selectedAddress &&
-      (selectedAddress.id ||
-        selectedAddress.area_code ||
-        selectedAddress.pincode);
+      currentAddress &&
+      (currentAddress.id ||
+        currentAddress.area_code ||
+        currentAddress.pincode ||
+        getLocationContext(
+          currentAddress,
+          live.countryDetails || countryDetails
+        ));
 
-    // Don't allow closing if serviceability is mandatory and no selection exists
-    if (isServiceabilityMandatory && !hasAnySelection) {
-      return;
+    // Checkout collects its own address. Only that route may programmatically
+    // close the header prompt before a location has been selected.
+    const checkoutOwnsAddressSelection =
+      forCheckout && /(^|\/)cart\/checkout\/?$/.test(location.pathname);
+    if (
+      isServiceabilityMandatory &&
+      !hasAnySelection &&
+      !checkoutOwnsAddressSelection
+    ) {
+      return false;
     }
     fpi.custom.setValue("isServiceabilityModalOpen", false);
+    fpi.custom.setValue("serviceabilityModalSource", null);
+    return true;
+  };
+
+  const dismissServiceabilityModal = () => {
+    // Explicit dismissal must use the same mandatory guard as automatic close.
+    if (!closeServiceabilityModal()) return false;
+    fpi.custom.setValue("serviceabilityModalDismissed", true);
+    return true;
   };
 
   /**
@@ -569,15 +422,85 @@ const useHyperlocal = (fpi) => {
    * Also clears the persisted pincode
    */
   const clearSelectedAddress = () => {
+    releaseAutoLocation(fpi, false);
+    if (globalConfig?.auto_detect_location)
+      fpi.custom.setValue("autoLocationStatus", "idle");
+    clearDeliveryLocation(fpi);
     fpi.custom.setValue("selectedAddress", null);
     setPersistedAddress(null);
     clearPersistedPincode();
   };
 
+  /**
+   * The customer changed the shipping country in the header. The previous
+   * country's delivery address and location no longer apply, so the cart and
+   * checkout start empty for the new country. When the header asked for this
+   * country's serviceability fields (pincode, city, ...), `location` holds
+   * them and becomes the delivery location; no saved address is selected.
+   * A logged-in customer's default address in the new country is then picked
+   * up by the saved-default effect below.
+   */
+  const resetDeliveryForCountrySwitch = (countryIso, location = null) => {
+    // The customer chose this country; auto-detect must not refill it.
+    releaseAutoLocation(fpi, true);
+    if (globalConfig?.auto_detect_location)
+      fpi.custom.setValue("autoLocationStatus", "manual");
+    clearDeliveryLocation(fpi);
+    clearPersistedPincode();
+    markHeaderCountrySwitch(countryIso);
+    if (location) {
+      // LOCALITY for this location already updated LOCATION_DETAILS/cookie.
+      fpi.custom.setValue("selectedAddress", location);
+      setPersistedAddress(location);
+      return;
+    }
+    fpi.custom.setValue("selectedAddress", null);
+    setPersistedAddress(null);
+    // Keep only the country: dropping the location entirely leaves no
+    // country_iso_code, and the global provider then reverts the header to
+    // the default country (e.g. on a reload before any API call).
+    const iso = String(countryIso || "").toUpperCase();
+    const current = fpi.getters?.LOCATION_DETAILS?.(fpi.store?.getState?.());
+    const countryLocation = iso ? { country_iso_code: iso } : null;
+    if (
+      countryLocation &&
+      current?.country &&
+      String(current.country_iso_code || "").toUpperCase() === iso
+    )
+      countryLocation.country = current.country;
+    try {
+      if (typeof fpi.setLocationDetails === "function")
+        fpi.setLocationDetails(countryLocation);
+      // CUSTOM_STORE_KEYS.LOCATION_DETAILS in fdk-store-gql.
+      else fpi.custom.setValue("locationDetailsKey", countryLocation);
+    } catch {
+      // The cookie written below still carries the country to the server.
+    }
+    fpi.store?.dispatch?.({
+      type: "logistic/setData",
+      payload: { pincode_details: {} },
+    });
+    if (countryLocation) setLocationCookie(countryLocation);
+    else removeCookie("app_location_details");
+  };
+
   const isHeaderServiceability = useMemo(() => {
-    const regexPattern =
-      /^(\/cart\/bag\/?|\/cart\/checkout|\/profile\/orders(\/shipment\/\w+)?)$/;
-    if (regexPattern.test(location.pathname)) {
+    // No delivery location to choose: cart/checkout own it, the order is
+    // already placed (status, tracking, cancel/return, refund), or the page
+    // is about the account itself.
+    const hiddenRoutes = [
+      /^\/cart\/bag\/?$/,
+      /^\/cart\/checkout$/,
+      /^\/cart\/order-status(\/.*)?$/,
+      /^\/profile\/orders(\/shipment\/\w+)?$/,
+      /^\/profile\/orders\/shipment\/update(\/.*)?$/,
+      /^\/profile\/(details|profile-tabs|phone|email|address)\/?$/,
+      /^\/wishlist\/?$/,
+      /^\/auth(\/.*)?$/,
+      /^\/order-tracking(\/.*)?$/,
+      /^\/refund(\/.*)?$/,
+    ];
+    if (hiddenRoutes.some((route) => route.test(location.pathname))) {
       return false;
     }
     return isServiceability;
@@ -586,82 +509,160 @@ const useHyperlocal = (fpi) => {
   const deliveryPromise = useMemo(() => {
     if (!isDeliveryPromise || !isServiceability) return null;
 
-    // true not serviceable: server responded but promise missing (you set deliveryTat=null)
+    if (isServicibilityError) return null;
+
+    // Only a confirmed unserviceable response sets deliveryTat to null.
     if (deliveryTat === null) {
       return t("resource.header.not_serviceable");
     }
 
-    // request failed: don't lie to user
-    if (isServicibilityError) {
-      return null; // or t("resource.header.delivery_check_failed")
-    }
-
     return getFormattedPromise(deliveryTat);
-  }, [deliveryTat, isServicibilityError]);
-
-  useEffect(() => {
-    if (!isServiceability || !isDeliveryPromise || !selectedAddress) {
-      return;
-    }
-
-    // Wait for the initial LOCALITY call to complete so the backend has the
-    // correct location context before we run the serviceability check.
-    if (localityPendingRef.current) {
-      return;
-    }
-
-    // Get current pincode from selectedAddress or locationDetails
-    const currentPincode =
-      selectedAddress?.area_code ||
-      selectedAddress?.pincode ||
-      locationDetails?.pincode;
-
-    // Skip if we already fetched for this pincode (across all hook instances)
-    if (lastFetchedPincodeMap.get(fpiKey) === currentPincode) {
-      return;
-    }
-
-    // Update map and fetch
-    lastFetchedPincodeMap.set(fpiKey, currentPincode);
-    fetchDeliveryPromise();
   }, [
-    isServiceability,
+    deliveryTat,
+    isServicibilityError,
     isDeliveryPromise,
-    selectedAddress?.area_code,
-    selectedAddress?.pincode,
-    locationDetails?.pincode,
-    fetchDeliveryPromise,
+    isServiceability,
+    t,
+    getFormattedPromise,
   ]);
 
+  const context = getLocationContext(selectedAddress, countryDetails);
+  const contextKey = context?.key;
+
   useEffect(() => {
-    if (isServiceability && isLoggedIn && !address.length) {
-      fpi.executeGQL(ADDRESS_LIST);
+    if (isAddressLoading || !isServiceability || !context) return;
+    const sync = (force = false) =>
+      syncDeliveryLocation(fpi, context, {
+        force,
+        checkPromise: !!isDeliveryPromise,
+      }).catch(() => {
+        // The coordinator records a retryable error without claiming unserviceability.
+      });
+    sync();
+    const onResume = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    const onOnline = () => sync(true);
+    document.addEventListener("visibilitychange", onResume);
+    window.addEventListener("focus", onResume);
+    window.addEventListener("pageshow", onResume);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", onResume);
+      window.removeEventListener("focus", onResume);
+      window.removeEventListener("pageshow", onResume);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [fpi, isAddressLoading, isServiceability, isDeliveryPromise, contextKey]);
+
+  useEffect(() => {
+    if (isServiceability && isLoggedIn && user?.user_id) {
+      loadCustomerDeliveryAddresses(fpi, { reuseVerified: true }).catch(
+        () => {}
+      );
     }
-  }, [isLoggedIn]);
+  }, [fpi, isServiceability, isLoggedIn, user?.user_id]);
 
   useEffect(() => {
     // Don't auto-select default address if there's a persisted pincode
     // This preserves the pincode entered before login
     const persistedPincode = getPersistedPincode();
-    if (persistedPincode) {
+    if (persistedPincode || isPostLogout()) {
       return;
     }
 
-    if (isServiceability && !!address?.length && !selectedAddress) {
+    if (
+      !isAddressLoading &&
+      isServiceability &&
+      !!address?.length &&
+      !selectedAddress
+    ) {
+      // After a header country switch only a default address in that country
+      // may be applied; one abroad would switch the header country back.
+      const switchedIso = getHeaderCountrySwitch(fpi);
+      if (switchedIso) {
+        // Wait until the new country's details are loaded.
+        if (String(countryDetails?.iso2 || "").toUpperCase() !== switchedIso)
+          return;
+        // Same rule as below (default with a map point), limited to the
+        // switched country. The cart applies its own in-country default.
+        const countryDefault = address.find(
+          (item) =>
+            item?.is_default_address &&
+            item?.geo_location &&
+            getAddressCountryIso(item) === switchedIso
+        );
+        if (countryDefault)
+          handleLocationUpdate(countryDefault).catch(() => {});
+        return;
+      }
       const defaultAddress = address.find(
         (address) => address.is_default_address
       );
       if (defaultAddress && defaultAddress.geo_location) {
-        handleLocationUpdate(defaultAddress);
+        handleLocationUpdate(defaultAddress).catch(() => {});
       }
     }
-  }, [isServiceability, address, selectedAddress]);
+  }, [
+    isAddressLoading,
+    isServiceability,
+    address,
+    selectedAddress,
+    countryDetails?.iso2,
+  ]);
+
+  useEffect(() => {
+    // A guest's background GPS fix is provisional. Once saved addresses load
+    // after login, restore the saved-address flow. Explicit customer choices,
+    // including Use Current Location, never enter this branch.
+    const owner = getAutoLocationOwner(fpi);
+    if (
+      !globalConfig?.auto_detect_location ||
+      !isServiceability ||
+      isAddressLoading ||
+      !isLoggedIn ||
+      isServiceabilityModalOpen ||
+      owner.manual ||
+      !ownsAutoLocation(owner, selectedAddress)
+    )
+      return;
+    const saved =
+      address.find((item) => item.is_default_address) ||
+      address[address.length - 1];
+    if (!saved?.id || !getLocationContext(saved, countryDetails)) return;
+    const canApply = () => {
+      const state = fpi.store?.getState?.();
+      const current = fpi.getters.CUSTOM_VALUE?.(state) || {};
+      return (
+        !!fpi.getters.LOGGED_IN?.(state) &&
+        !current.isServiceabilityModalOpen &&
+        !owner.manual &&
+        current.selectedAddress === selectedAddress &&
+        current.countryDetails?.iso2 === countryDetails?.iso2 &&
+        ownsAutoLocation(owner, current.selectedAddress)
+      );
+    };
+    updatedSelectedAddress(saved, { source: "saved-default", canApply }).catch(
+      () => {}
+    );
+  }, [
+    fpi,
+    globalConfig?.auto_detect_location,
+    isServiceability,
+    isAddressLoading,
+    isLoggedIn,
+    address,
+    selectedAddress,
+    countryDetails,
+    isServiceabilityModalOpen,
+  ]);
 
   return {
     isHeaderServiceability,
     isServiceability,
     isServiceabilityMandatory,
     isDeliveryPromise,
+    countryDetails,
     deliveryPromise,
     isLoading: isAddressLoading,
     isServiceabilityModalOpen,
@@ -672,9 +673,11 @@ const useHyperlocal = (fpi) => {
     ),
     openServiceabilityModal,
     closeServiceabilityModal,
+    dismissServiceabilityModal,
     handleLocationUpdate,
     updatedSelectedAddress,
     clearSelectedAddress,
+    resetDeliveryForCountrySwitch,
   };
 };
 

@@ -1,4 +1,5 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
+import { productsPriceWithFulfillmentOptionHandler } from "fdk-store/lib/graphql/query/productsPriceWithFulfillmentOption.handler";
 import useInternational from "../../../components/header/useInternational";
 import {
   ADD_TO_CART,
@@ -25,11 +26,17 @@ import {
   useThemeFeature,
   useThemeConfig,
 } from "../../../helper/hooks";
-import { LOCALITY } from "../../../queries/logisticsQuery";
+import {
+  getLocationContext,
+  syncDeliveryLocation,
+} from "../../../components/header/location-modal/delivery-location";
+import { releaseAutoLocation } from "../../../components/header/location-modal/auto-location-state";
 import {
   isEmptyOrNull,
   translateDynamicLabel,
   pickSelectableSize,
+  executeAddToCart,
+  hasDeliveryLocation,
 } from "../../../helper/utils";
 import { WISHLIST_PAGE_SIZE } from "../../../helper/constant";
 import { fetchCartDetails } from "../../cart/useCart";
@@ -76,7 +83,6 @@ const useProductDescription = ({
     isServiceabilityPincodeOnly,
     fetchCountrieDetails,
     countryDetails,
-    countryCurrencies,
   } = useInternational({
     fpi,
   });
@@ -143,7 +149,24 @@ const useProductDescription = ({
   const [isSellerLoading, setIsSellerLoading] = useState(false);
   const [isLoadingPriceBySize, setIsLoadingPriceBySize] = useState(false);
   const locationPincode = locationDetails?.pincode || "";
+  // Locality and coordinates are supplied through the SDK location cookie.
+  // A city-only address or a new map point can keep the same (or no) pincode.
+  const locationKey = JSON.stringify(locationDetails || {});
+  const priceContextKey = JSON.stringify([
+    slug,
+    currentSize?.value,
+    locationKey,
+    i18nDetails?.countryCode,
+    i18nDetails?.currency?.code,
+  ]);
+  const latestPriceContext = useRef(priceContextKey);
+  latestPriceContext.current = priceContextKey;
+  const priceRequest = useRef(0);
+  const pincodeRequest = useRef(0);
   const [pincodeDraft, setPincodeDraft] = useState(null);
+  useEffect(() => {
+    setPincodeDraft(null);
+  }, [locationPincode, i18nDetails?.countryCode]);
   const [pincodeShakeTrigger, setPincodeShakeTrigger] = useState(0);
   const triggerPincodeShake = () => {
     setPincodeShakeTrigger((currentTrigger) => currentTrigger + 1);
@@ -303,6 +326,19 @@ const useProductDescription = ({
   const fetchProductPrice = async (pincode = "") => {
     if (!currentSize?.value) return;
     const reqPincode = pincode || locationPincode;
+    const request = ++priceRequest.current;
+    const isCurrent = () => {
+      const state = fpi.store.getState();
+      const currentI18n = fpi.getters.i18N_DETAILS(state) || {};
+      return (
+        request === priceRequest.current &&
+        latestPriceContext.current === priceContextKey &&
+        JSON.stringify(fpi.getters.LOCATION_DETAILS(state) || {}) ===
+          locationKey &&
+        currentI18n.countryCode === i18nDetails?.countryCode &&
+        currentI18n.currency?.code === i18nDetails?.currency?.code
+      );
+    };
 
     // Clear error message at the start to prevent showing stale error while loading
     setPincodeErrorMessage("");
@@ -312,57 +348,95 @@ const useProductDescription = ({
       size: currentSize?.value.toString(),
       pincode: reqPincode.toString() || "",
     };
-    if (i18nDetails?.countryCode) {
-      const payload = {
-        countryIsoCode: i18nDetails?.countryCode,
-      };
-      await fetchCountrieDetails(payload);
-    }
-    fpi
-      .executeGQL(FULFILLMENT_OPTIONS, payload)
-      .then((res) => {
-        setIsLoadingPriceBySize(false);
-
-        const foItems =
-          res?.data?.productsPriceWithFulfillmentOption?.items || [];
-
-        const selectedFO =
-          foItems.find((foItem) => foItem?.fulfillment_option?.is_default) ||
-          foItems[0];
-
-        if (isEmptyOrNull(selectedFO)) {
-          setPincodeErrorMessage(
-            res?.errors?.[0]?.message ||
-              t("resource.product.product_not_serviceable")
-          );
-          fpi.custom.setValue("is_serviceable", false);
-        } else {
-          setSelectPincodeError(false);
-          setPincodeErrorMessage("");
-          fpi.custom.setValue("is_serviceable", true);
-        }
-      })
-      .catch((error) => {
-        setIsLoadingPriceBySize(false);
-        // Clear error on catch to prevent showing stale error
-        setPincodeErrorMessage("");
+    const applyPrice = (price) => {
+      // Retain the SDK's store updates and product.price events for the accepted
+      // response, including analytics/extensions listening to those events.
+      productsPriceWithFulfillmentOptionHandler(
+        price,
+        fpi.store.dispatch,
+        payload,
+        fpi.store.getState(),
+        {}
+      );
+    };
+    try {
+      // Apply only the latest result: an earlier address/size request may finish
+      // last, and the SDK otherwise writes it to PRODUCT before this callback.
+      const res = await fpi.executeGQL(FULFILLMENT_OPTIONS, payload, {
+        skipStoreUpdate: true,
       });
+      if (!isCurrent()) return;
+      const price = res?.data?.productsPriceWithFulfillmentOption;
+      if (!price) {
+        throw res?.errors?.[0] || new Error(t("resource.common.error_message"));
+      }
+      applyPrice(price);
+      if (
+        !price?.items?.length &&
+        !hasDeliveryLocation(locationDetails, reqPincode)
+      ) {
+        // No location entered yet. Some channels (e.g. Price Factory) require a
+        // pincode and return no items without one; that is not an unserviceable
+        // response, so ask for a location on checkout instead of erroring here.
+        setPincodeErrorMessage("");
+        fpi.custom.setValue("is_serviceable", undefined);
+      } else if (!price?.items?.length) {
+        setPincodeErrorMessage(
+          res?.errors?.[0]?.message ||
+            t("resource.product.product_not_serviceable")
+        );
+        fpi.custom.setValue("is_serviceable", false);
+      } else {
+        setSelectPincodeError(false);
+        setPincodeErrorMessage("");
+        fpi.custom.setValue("is_serviceable", true);
+      }
+      return res;
+    } catch (error) {
+      if (!isCurrent()) return;
+      // A transport/GraphQL failure is not a confirmed unserviceable response.
+      fpi.store.dispatch({
+        type: "product/setproductPriceFO",
+        payload: { items: [], ...payload },
+      });
+      setPincodeErrorMessage(
+        error?.message || t("resource.common.error_message")
+      );
+      fpi.custom.setValue("is_serviceable", undefined);
+    } finally {
+      if (isCurrent()) setIsLoadingPriceBySize(false);
+    }
   };
 
   useEffect(() => {
-    if (
-      Object.keys?.(PRODUCT?.product_details)?.length &&
-      slug === PRODUCT?.product_details?.slug
-    ) {
+    const countryCode = i18nDetails?.countryCode;
+    if (!countryCode || countryDetails?.iso2 === countryCode) return;
+    let active = true;
+    fetchCountrieDetails(
+      { countryIsoCode: countryCode },
+      { skipStoreUpdate: true }
+    )
+      .then((res) => {
+        if (active && res?.data?.country?.iso2 === countryCode) {
+          fpi.custom.setValue("countryDetails", res.data.country);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [i18nDetails?.countryCode, countryDetails?.iso2]);
+
+  useEffect(() => {
+    if (slug === PRODUCT?.product_details?.slug && currentSize?.value) {
       fetchProductPrice();
+    } else {
+      setIsLoadingPriceBySize(false);
     }
-  }, [
-    slug,
-    PRODUCT?.product_details?.slug,
-    currentSize?.value,
-    locationDetails?.pincode,
-    i18nDetails?.currency?.code,
-  ]);
+    return () => {
+      priceRequest.current += 1;
+    };
+  }, [priceContextKey, PRODUCT?.product_details?.slug]);
 
   function addToWishList(event) {
     if (event) {
@@ -410,121 +484,63 @@ const useProductDescription = ({
     });
   }
 
-  const checkPincode = (postCode) => {
-    // Get country code for locality query (optional - only if available)
+  const checkPincode = async (postCode) => {
+    const request = ++pincodeRequest.current;
     const countryCode = i18nDetails?.countryCode || countryDetails?.iso2;
-
-    // Check if price factory is enabled (countryCurrencies exists and has items)
-    const isPriceFactoryEnabled =
-      countryCurrencies && countryCurrencies.length > 0;
-
-    // Check root-level international flag separately (don't use isInternational from useThemeFeature)
-    // This is a separate flag specifically for location update logic
-    // app_features is already accessed at the top of the component
-    const isInternationalRootFlag = app_features?.international ?? false;
-
-    // Only update location details when price factory is enabled AND root-level international is false
-    // This ensures we don't break existing functionality
-    const shouldUpdateLocationDetails =
-      isPriceFactoryEnabled && !isInternationalRootFlag;
-
-    // Build LOCALITY query payload - country is optional to preserve original behavior
-    const localityPayload = {
-      locality: `pincode`,
-      localityValue: `${postCode}`,
+    const address = {
+      area_code: postCode,
+      pincode: postCode,
+      country_iso_code: countryCode,
+      country: countryDetails?.display_name || "",
     };
-
-    // Only add country parameter if available (optional for backward compatibility)
-    if (countryCode) {
-      localityPayload.country = countryCode;
+    const context = getLocationContext(address, countryDetails);
+    if (!context) {
+      setPincodeErrorMessage(
+        t("resource.common.address.pincode_verification_failure")
+      );
+      return;
     }
 
-    fpi
-      .executeGQL(LOCALITY, localityPayload)
-      .then(({ data, errors }) => {
-        if (errors) {
-          setPincodeErrorMessage(
-            errors?.[0]?.message ||
-              t("resource.common.address.pincode_verification_failure")
-          );
-          return;
-        }
-
-        if (data?.locality) {
-          // Extract country name from locality response
-          let countryName = "";
-          if (data.locality.localities && data.locality.localities.length > 0) {
-            data.locality.localities.forEach((locality) => {
-              if (locality.type === "country") {
-                countryName = locality.display_name;
-              }
-            });
+    releaseAutoLocation(fpi);
+    if (globalConfig?.auto_detect_location) {
+      fpi.custom.setValue("autoLocationStatus", "manual");
+    }
+    try {
+      const response = await syncDeliveryLocation(fpi, context, {
+        force: true,
+        checkPromise: false,
+        onLocality: () => {
+          // Use the same committed selection for header, PDP and checkout.
+          // The coordinator also clears coordinates left by a previous map pin.
+          fpi.custom.setValue("selectedAddress", address);
+          try {
+            if (typeof window !== "undefined") {
+              window.localStorage.setItem(
+                "selectedAddress",
+                JSON.stringify(address)
+              );
+            }
+          } catch (error) {
+            // The in-memory selection still works when storage is unavailable.
           }
-
-          // Use countryCode from i18nDetails or countryDetails (already ISO2 format like "IN")
-          const countryIsoCode = countryCode; // Already in ISO2 format (e.g., "IN", "US")
-
-          // Only update location details if price factory is enabled AND international is false
-          if (shouldUpdateLocationDetails) {
-            // Build address payload with only pincode and country (matching location modal behavior)
-            // This ensures getAddressStr will display only pincode and country in the header
-            const addressPayload = {
-              area_code: postCode,
-              pincode: postCode,
-              country_iso_code: countryIsoCode,
-              country: countryName || countryDetails?.display_name || "",
-            };
-
-            // Set selectedAddress - FPI SDK should sync this to LOCATION_DETAILS
-            // Also persist to localStorage like useHyperlocal does
-            try {
-              fpi.custom.setValue("selectedAddress", addressPayload);
-            } catch (error) {
-              // Silently handle errors - non-critical for functionality
-            }
-
-            // Persist to localStorage for consistency with location modal behavior
-            try {
-              if (typeof window !== "undefined" && window.localStorage) {
-                window.localStorage.setItem(
-                  "selectedAddress",
-                  JSON.stringify(addressPayload)
-                );
-              }
-            } catch (error) {
-              // Silently handle localStorage errors
-            }
-
-            // Try to update location details if FPI SDK supports it
-            try {
-              if (typeof fpi.setLocationDetails === "function") {
-                fpi.setLocationDetails({
-                  pincode: postCode,
-                  country_iso_code: countryIsoCode,
-                  country: countryName || countryDetails?.display_name || "",
-                });
-              }
-            } catch (error) {
-              // Silently handle errors - fallback to selectedAddress only
-            }
-          }
-
-          // Clear any previous error messages
           setSelectPincodeError(false);
           setPincodeErrorMessage("");
-
-          // Only fetch product price if pincode matches locationPincode (preserving original behavior)
-          if (postCode === locationPincode) {
-            fetchProductPrice(postCode);
-          }
-        }
-      })
-      .catch((error) => {
-        // Handle query errors
-        setPincodeErrorMessage(
-          t("resource.common.address.pincode_verification_failure")
-        );
+        },
       });
+      if (!response) return;
+      // A changed location triggers the pricing effect. Rechecking the current
+      // pincode must also refresh, even when the SDK publishes identical values.
+      if (postCode === locationPincode) {
+        return fetchProductPrice(postCode);
+      }
+      return response;
+    } catch (error) {
+      if (request !== pincodeRequest.current) return;
+      setPincodeErrorMessage(
+        error?.message ||
+          t("resource.common.address.pincode_verification_failure")
+      );
+    }
   };
 
   function getQty() {
@@ -628,6 +644,31 @@ const useProductDescription = ({
       showSnackbar(t("resource.product.select_size_first"), "error");
       return;
     }
+    // No price items because no location was entered yet: ask for one.
+    if (
+      isEmptyOrNull(itemDetails) &&
+      !hasDeliveryLocation(locationDetails, locationPincode) &&
+      !isCrossBorderOrder
+    ) {
+      if (isServiceabilityPincodeOnly) {
+        setSelectPincodeError(true);
+        setPincodeErrorMessage("");
+        triggerPincodeShake();
+      } else if (isServiceability) {
+        fpi.custom.setValue("isServiceabilityModalOpen", true);
+      } else {
+        fpi.custom.setValue("isI18ModalOpen", true);
+      }
+      showSnackbar(t("resource.product.enter_valid_location"), "error");
+      return;
+    }
+    if (isEmptyOrNull(itemDetails)) {
+      showSnackbar(
+        pincodeErrorMessage || t("resource.product.product_not_serviceable"),
+        "error"
+      );
+      return;
+    }
     if (itemDetails !== null) {
       const payload = {
         buyNow,
@@ -651,7 +692,7 @@ const useProductDescription = ({
         },
       };
       setIsLoading(true);
-      return fpi.executeGQL(ADD_TO_CART, payload).then(async (outRes) => {
+      return executeAddToCart(fpi, ADD_TO_CART, payload).then(async (outRes) => {
         if (!outRes?.data?.AddItemsToCart?.["magic-checkout"]) {
           if (outRes?.data?.addItemsToCart?.success) {
             // fpi.executeGQL(CART_ITEMS_COUNT, null).then((res) => {

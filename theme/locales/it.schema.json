@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Altezza massima del logo del piè di pagina (mobile)",
         "footer_logo_max_height_desktop": "Altezza massima del logo del piè di pagina (desktop)",
         "open_same_tab": "Apri collegamenti social nella stessa scheda",
-        "open_same_tab_info": "Controlla questo per aprire i collegamenti dei social media nella stessa scheda anziché una nuova"
+        "open_same_tab_info": "Controlla questo per aprire i collegamenti dei social media nella stessa scheda anziché una nuova",
+        "footer_nav_link_target": "Apri i link di navigazione del footer in",
+        "footer_nav_link_target_info": "Scegli dove si aprono i link del menu del footer. \"Segui l'impostazione dei link social\" mantiene il comportamento precedente: i link del footer si aprono in una nuova scheda quando \"Apri collegamenti social nella stessa scheda\" è selezionato.",
+        "footer_nav_link_target_inherit": "Segui l'impostazione dei link social",
+        "footer_nav_link_target_same_tab": "Stessa scheda",
+        "footer_nav_link_target_new_tab": "Nuova scheda"
       },
       "cart_and_button_configuration": {
         "cart_options": "Opzioni carrello",

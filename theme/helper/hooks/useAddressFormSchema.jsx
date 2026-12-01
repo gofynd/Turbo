@@ -1,16 +1,21 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useGlobalStore, useGlobalTranslation } from "fdk-core/utils";
 import { FETCH_LOCALITIES } from "../../queries/internationlQuery";
 import { LOCALITY } from "../../queries/logisticsQuery";
 import {
   capitalize,
-  createLocalitiesPayload,
   translateDynamicLabel,
   createFieldValidation,
 } from "../utils";
 import { useSnackbar } from "./hooks";
 import { useThemeFeature } from "./useThemeFeature";
 import { useGoogleMapConfig } from "./useGoogleMapConfig";
+import {
+  getAddressFieldKey,
+  getAddressLocalityParents,
+  getAddressLocalityFilters,
+} from "../address-localities";
+import { isDeliveryLocationInCountry } from "../address-country";
 
 export const useAddressFormSchema = ({
   fpi,
@@ -28,6 +33,8 @@ export const useAddressFormSchema = ({
   const [formFields, SetFormFields] = useState(null);
   const [dropdownData, setDropdownData] = useState(null);
   const [disableField, setDisableField] = useState(null);
+  const localityRequests = useRef({ generation: 0, fields: new Map() });
+  const pinRequest = useRef(0);
 
   const { showSnackbar } = useSnackbar();
   const { isServiceability } = useThemeFeature({ fpi });
@@ -36,36 +43,40 @@ export const useAddressFormSchema = ({
     !!platformData?.required_fields?.email?.is_required &&
     platformData?.required_fields?.email?.level === "hard";
 
-  function isFieldAvailable({ key }) {
-    const tempAddressItem = !selectedAddress?.id
-      ? (selectedAddress ?? defaultAddressItem)
-      : defaultAddressItem;
-    return !!tempAddressItem?.[key];
-  }
-
-  const resetNextFieldRecursively = (slug, setValue) => {
+  const resetNextFieldRecursively = (slug, setValue, visited = new Set()) => {
     const field = addressFieldsMap?.[slug];
-    if (!field) return;
+    if (!field || visited.has(slug)) return;
+    visited.add(slug);
     if (field.next) {
-      resetNextFieldRecursively(field.next, setValue);
+      resetNextFieldRecursively(field.next, setValue, visited);
     }
-    const key = slug === "pincode" ? "area_code" : slug;
+    const key = getAddressFieldKey(slug);
+    localityRequests.current.fields.delete(key);
+    if (field.input === "list") {
+      setDropdownData((prev) => ({ ...prev, [key]: [] }));
+    }
+    setDisableField((prev) => ({ ...prev, [key]: true }));
     setValue(key, "");
   };
 
-  const handleFieldChange =
-    ({ next, slug }) =>
-    (_, { setValue, getValues }) => {
-      if (!next) return;
-      const key = next === "pincode" ? "area_code" : next;
+  const handleFieldChange = ({ next }) => {
+    const { generation } = localityRequests.current;
+    return (_, { setValue, getValues }) => {
+      if (!next || generation !== localityRequests.current.generation) return;
+      const key = getAddressFieldKey(next);
       resetNextFieldRecursively(next, setValue);
-      getLocalityValues(
-        next,
-        key,
-        createLocalitiesPayload(slug, addressFieldsMap, getValues())
-      );
-      setDisableField((prev) => ({ ...prev, [key]: false }));
+      if (addressFieldsMap[next]?.input === "list") {
+        getLocalityValues(next, key, getValues());
+      } else {
+        setDisableField((prev) => ({
+          ...prev,
+          [key]:
+            getAddressLocalityFilters(next, addressFieldsMap, getValues()) ===
+            null,
+        }));
+      }
     };
+  };
 
   const getLocality = (posttype, postcode) => {
     return fpi
@@ -114,31 +125,46 @@ export const useAddressFormSchema = ({
       });
   };
 
-  const handlePinChange = async (value, { setValue, setError, trigger }) => {
+  const handlePinChange = async (value, methods) => {
+    const { setValue, setError, trigger, getValues } = methods;
+    const request = ++pinRequest.current;
+    const { generation } = localityRequests.current;
+    const isCurrent = () =>
+      request === pinRequest.current &&
+      generation === localityRequests.current.generation;
     const isPinValid = await trigger("area_code");
+    if (!isPinValid || !isCurrent()) return;
 
-    if (!isPinValid) {
-      return;
-    }
-
-    const validatePin = async () => {
-      getLocality("pincode", value).then((data) => {
+    try {
+      const data = await getLocality("pincode", value);
+      if (!isCurrent()) return;
+      if (data?.showError) {
         setValue("city", "", { shouldValidate: false });
         setValue("state", "", { shouldValidate: false });
-        if (data?.showError) {
-          setError("area_code", {
-            type: "manual",
-            message: data?.errorMsg,
-          });
-        } else {
-          const { city = "", state = "" } = data;
-          setValue("city", city, { shouldValidate: true });
-          setValue("state", state, { shouldValidate: true });
-        }
-      });
-    };
-
-    validatePin();
+        setError("area_code", { type: "manual", message: data.errorMsg });
+      } else {
+        setValue("city", data.city || "", { shouldValidate: true });
+        setValue("state", data.state || "", { shouldValidate: true });
+      }
+      if (getValues) {
+        Object.values(addressFieldsMap).forEach((field) => {
+          if (field.input === "list") {
+            getLocalityValues(
+              field.slug,
+              getAddressFieldKey(field.slug),
+              getValues()
+            );
+          }
+        });
+      }
+    } catch (error) {
+      if (isCurrent()) {
+        setError("area_code", {
+          type: "manual",
+          message: t("resource.common.address.pincode_verification_failure"),
+        });
+      }
+    }
   };
 
   function convertField(field) {
@@ -153,18 +179,17 @@ export const useAddressFormSchema = ({
       values,
     } = field;
 
-    if (
+    const isMapLocationField =
       isServiceability &&
       isCheckoutMap &&
       countryIso === "IN" &&
-      ["pincode", "state", "city"].includes(slug)
-    ) {
-      return;
-    }
+      ["pincode", "state", "city"].includes(slug);
 
-    const type =
-      input === "textbox" ? (slug === "phone" ? "mobile" : "text") : input;
-    const key = slug === "pincode" ? "area_code" : slug;
+    let type = input;
+    if (input === "textbox") {
+      type = slug === "phone" ? "mobile" : "text";
+    }
+    const key = getAddressFieldKey(slug);
     const emailFieldSchema =
       slug === "email" ? { ...field, required: isEmailRequired } : null;
 
@@ -177,13 +202,18 @@ export const useAddressFormSchema = ({
       validation: {
         validate: createFieldValidation(emailFieldSchema || field, t),
       },
-      disabled: addressItem?.[key]
-        ? !addressItem[key]
-        : locationDetails?.country_iso_code === countryIso &&
-            locationDetails?.[slug]
-          ? !locationDetails?.[slug]
-          : !!prev,
+      disabled:
+        !!prev &&
+        getAddressLocalityFilters(slug, addressFieldsMap, initialValues) ===
+          null,
       readOnly: !edit,
+      // Keep map fields registered and validated. Only reveal them when they
+      // need correction; valid map selections retain the existing compact UI.
+      ...(isMapLocationField && {
+        hideWhenValid: true,
+        disabled: false,
+        readOnly: false,
+      }),
     };
     if (slug === "pincode" && values?.get_one?.operation_id === "getLocality") {
       formField.onChange = handlePinChange;
@@ -193,23 +223,24 @@ export const useAddressFormSchema = ({
       formField.countryIso = countryIso?.toLowerCase();
     }
     if (type === "list") {
-      if (!prev || !!addressItem?.[key] || isFieldAvailable({ key })) {
-        getLocalityValues(
-          slug,
-          key,
-          createLocalitiesPayload(
-            prev,
-            addressFieldsMap,
-            !!addressItem?.[key]
-              ? addressItem
-              : !selectedAddress?.id
-                ? selectedAddress
-                : locationDetails?.country_iso_code === countryIso
-                  ? locationDetails
-                  : {}
-          )
-        );
-      }
+      formField.disabled =
+        getAddressLocalityFilters(slug, addressFieldsMap, initialValues) ===
+        null;
+      getLocalityValues(slug, key, initialValues);
+      const { generation } = localityRequests.current;
+      formField.optionDependencies = getAddressLocalityParents(
+        slug,
+        addressFieldsMap
+      ).map(getAddressFieldKey);
+      // Loading prefilled options must never run onChange, which intentionally
+      // clears descendants after the customer changes a parent field.
+      formField.onLoadOptions = ({ getValues }) => {
+        if (generation === localityRequests.current.generation && getValues) {
+          return getLocalityValues(slug, key, getValues());
+        }
+      };
+      formField.onChange = handleFieldChange({ next, slug });
+    } else if (next && !formField.onChange) {
       formField.onChange = handleFieldChange({ next, slug });
     }
     return formField;
@@ -222,26 +253,50 @@ export const useAddressFormSchema = ({
     }));
   };
 
-  const getLocalityValues = async (slug, key, restFields = {}) => {
+  const getLocalityValues = (slug, key, values = {}) => {
+    const requests = localityRequests.current;
+    const filters = getAddressLocalityFilters(slug, addressFieldsMap, values);
+    if (!countryIso || filters === null) {
+      requests.fields.delete(key);
+      setDropdownData((prev) => ({ ...prev, [key]: [] }));
+      setDisableField((prev) => ({ ...prev, [key]: true }));
+      return;
+    }
     const payload = {
       pageNo: 1,
       pageSize: 1000,
       country: countryIso,
       locality: slug,
-      ...restFields,
+      ...filters,
     };
-    try {
-      fpi.executeGQL(FETCH_LOCALITIES, payload).then((res) => {
-        if (res?.data?.localities) {
-          const dropdownOptions = convertDropdownOptions(
-            res?.data?.localities.items
-          );
-          setDropdownData((prev) => {
-            return { ...prev, [key]: dropdownOptions };
-          });
+    const requestKey = JSON.stringify(payload);
+    const previous = requests.fields.get(key);
+    if (previous?.key === requestKey) return previous.promise;
+
+    const request = { key: requestKey, generation: requests.generation };
+    requests.fields.set(key, request);
+    const isCurrent = () =>
+      request.generation === requests.generation &&
+      requests.fields.get(key) === request;
+    setDropdownData((prev) => ({ ...prev, [key]: [] }));
+    setDisableField((prev) => ({ ...prev, [key]: false }));
+    request.promise = Promise.resolve()
+      .then(() => fpi.executeGQL(FETCH_LOCALITIES, payload))
+      .then((res) => {
+        if (!isCurrent()) return;
+        const items = res?.data?.localities?.items;
+        if (res?.errors?.length || !Array.isArray(items)) {
+          throw new Error("Unable to load address options.");
         }
+        const dropdownOptions = convertDropdownOptions(items);
+        setDropdownData((prev) => ({ ...prev, [key]: dropdownOptions }));
+      })
+      .catch(() => {
+        // Allow retrying the same selection after an API failure. An obsolete
+        // country or parent response must not replace the current options.
+        if (isCurrent()) requests.fields.delete(key);
       });
-    } catch (error) {}
+    return request.promise;
   };
 
   const renderTemplate = (template) => {
@@ -301,23 +356,63 @@ export const useAddressFormSchema = ({
     }, {});
   }, [addressFields]);
 
+  const defaultAddressItem = useMemo(() => {
+    const addressfields = Object.keys(addressFieldsMap);
+    return addressfields.reduce((acc, field) => {
+      const key = getAddressFieldKey(field);
+      const value = locationDetails?.[key] ?? locationDetails?.[field];
+      if (locationDetails?.country_iso_code === countryIso && value) {
+        acc[key] = value;
+      }
+      return acc;
+    }, {});
+  }, [locationDetails, addressFieldsMap, countryIso]);
+
+  // A delivery draft only seeds a form for its own country. A pincode-only
+  // location has no country_iso_code; LOCATION_DETAILS from its lookup does.
+  const isSelectedAddressInCountry =
+    (!selectedAddress?.country_iso_code ||
+      selectedAddress.country_iso_code === countryIso) &&
+    isDeliveryLocationInCountry(
+      selectedAddress,
+      { iso2: countryIso },
+      locationDetails
+    );
+
+  // Edit values are authoritative: never fill a missing edit field from the
+  // header's unrelated delivery address. New forms can use the delivery draft.
+  const initialValues = addressItem || {
+    ...defaultAddressItem,
+    ...(!selectedAddress?.id && isSelectedAddressInCountry && selectedAddress),
+  };
+  const initialValuesKey = JSON.stringify(initialValues);
+
   useEffect(() => {
-    if (!addressTemplate || !addressFields) return;
+    const requests = localityRequests.current;
+    requests.generation += 1;
+    requests.fields.clear();
 
     // Reset dropdown data and disable field state when country/template changes
     // This ensures we don't use stale data from previous country
     setDropdownData(null);
     setDisableField(null);
 
-    const schema = renderTemplate(addressTemplate);
+    const schema =
+      addressTemplate && addressFields ? renderTemplate(addressTemplate) : null;
     SetFormFields(schema);
 
     return () => {
-      SetFormFields(null);
-      setDropdownData(null);
-      setDisableField(null);
+      requests.generation += 1;
+      requests.fields.clear();
     };
-  }, [addressTemplate, addressFields, countryIso, isEmailRequired]); // Add countryIso as dependency
+  }, [
+    addressTemplate,
+    addressFields,
+    countryIso,
+    countryCode,
+    isEmailRequired,
+    initialValuesKey,
+  ]);
 
   const formSchema = useMemo(() => {
     // If formFields is null/undefined, return empty array for backward compatibility
@@ -343,29 +438,29 @@ export const useAddressFormSchema = ({
     }));
   }, [formFields, dropdownData, disableField, countryIso]); // Add countryIso to ensure schema updates when country changes
 
-  const defaultAddressItem = useMemo(() => {
-    const addressfields = Object.keys(addressFieldsMap);
-    return addressfields.reduce((acc, field) => {
-      if (
-        locationDetails?.country_iso_code === countryIso &&
-        locationDetails?.[field]
-      ) {
-        const key = field === "pincode" ? "area_code" : field;
-        acc[key] = locationDetails[field];
-      }
-      return acc;
-    }, {});
-  }, [locationDetails, addressFieldsMap]);
+  // A new object on every parent render resets the form after a failed save,
+  // discarding the customer's map selection and their corrections.
+  const initialAddressItem = useMemo(() => {
+    if (selectedAddress?.id) return null;
+    const draft = {
+      ...defaultAddressItem,
+      ...(isSelectedAddressInCountry && selectedAddress),
+    };
+    if (!Object.keys(draft).length) return null;
+    return {
+      ...draft,
+      ...(isLoggedIn && { is_default_address: true }),
+    };
+  }, [
+    selectedAddress,
+    defaultAddressItem,
+    countryIso,
+    isLoggedIn,
+    isSelectedAddressInCountry,
+  ]);
 
   return {
     formSchema,
-    defaultAddressItem:
-      selectedAddress && !selectedAddress.id
-        ? {
-            ...defaultAddressItem,
-            ...selectedAddress,
-            ...(isLoggedIn && { is_default_address: true }),
-          }
-        : null,
+    defaultAddressItem: initialAddressItem,
   };
 };

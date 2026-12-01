@@ -18,6 +18,7 @@ import {
   numberWithCommas,
   isRunningOnClient,
   roundToDecimals,
+  validateCheckoutQuantity,
 } from "../../../helper/utils";
 import {
   RESEND_OR_CANCEL_PAYMENT,
@@ -119,6 +120,31 @@ function getSplitPaymentListItem(splitPaymentOption) {
   );
 }
 
+// Matches firestone's useViewport(0, 768) `isTablet` breakpoint, where COD is a
+// confirm-modal flow rather than a persistent tab selection.
+const PAYMENT_TABLET_MAX_WIDTH = 768;
+// Upper bound on automatic retries of the stale-COD reset per mount, so a
+// persistently failing request cannot turn into a request loop.
+const MAX_STALE_COD_RESET_ATTEMPTS = 3;
+
+// The cart only carries a COD charge while COD is the server-selected mode.
+function getAppliedCodCharge(cartData) {
+  const rawCodCharge = Number(cartData?.breakup_values?.raw?.cod_charge);
+  if (Number.isFinite(rawCodCharge) && rawCodCharge > 0) {
+    return rawCodCharge;
+  }
+
+  const display = cartData?.breakup_values?.display;
+  const codChargeRow = Array.isArray(display)
+    ? display.find((item) => ["cod_charge", "cod_charges"].includes(item?.key))
+    : undefined;
+  const displayCodCharge = Number(codChargeRow?.value);
+
+  return Number.isFinite(displayCodCharge) && displayCodCharge > 0
+    ? displayCodCharge
+    : 0;
+}
+
 const SPLIT_ORDER_STORAGE_KEY = "splitPaymentOrderId";
 const SPLIT_PAYMENT_EXPIRY_MESSAGE =
   "split payment transaction time limit has expired";
@@ -150,12 +176,13 @@ function getFirstErrorMessage(errors) {
 
 function getSplitPaymentResponseMessages(response) {
   return [
-    response?.payload?.message || response?.error?.message || response?.message,
+    response?.payload?.message || response?.message,
     getFirstErrorMessage(response?.errors),
     getFirstErrorMessage(response?.payload?.errors),
     getFirstErrorMessage(response?.payload?.data?.errors),
     getFirstErrorMessage(response?.data?.errors),
     getFirstErrorMessage(response?.data?.data?.errors),
+    response?.error?.message,
   ].filter(Boolean);
 }
 
@@ -198,6 +225,12 @@ const usePayment = (fpi) => {
   const loggedIn = useGlobalStore(fpi.getters.LOGGED_IN);
   const [selectedTab, setSelectedTab] = useState("");
   const skipNextCodResetRef = useRef(false);
+  const paymentModeRequestsInFlightRef = useRef(0);
+  const hasReconciledInitialPaymentModeRef = useRef(false);
+  const staleCodResetAttemptedRef = useRef(false);
+  const staleCodResetFailuresRef = useRef(0);
+  const [staleCodRetryToken, setStaleCodRetryToken] = useState(0);
+  const lastSeenSelectedTabRef = useRef("");
   const [isLoading, setIsLoading] = useState(false);
   const [isQrCodeLoading, setIsQrCodeLoading] = useState(false);
   const [isUPIError, setUPIError] = useState(false);
@@ -205,6 +238,19 @@ const usePayment = (fpi) => {
   const [partialPaymentOption, setPartialPaymentOption] = useState(undefined);
   const [breakUpValues, setBreakupValues] = useState([]);
   const [isPaymentLoading, setIsPaymentLoading] = useState(false);
+
+  useEffect(() => {
+    // Browser Back can restore the checkout with its pre-redirect loading state.
+    const handlePageShow = (event) => {
+      if (event.persisted) {
+        setIsPaymentLoading(false);
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
+
   const [isCreditNoteApplied, setIsCreditNoteApplied] = useState(false);
   const cart = useGlobalStore(fpi.getters.CART) || {};
 
@@ -414,6 +460,8 @@ const usePayment = (fpi) => {
   };
 
   const selectPaymentMode = async (payload) => {
+    // Counted synchronously so same-commit effects can see an in-flight call.
+    paymentModeRequestsInFlightRef.current += 1;
     try {
       setMopSelectionLoading(true);
       const response = await fpi.executeGQL(SELECT_PAYMENT_MODE, {
@@ -447,9 +495,136 @@ const usePayment = (fpi) => {
     } catch (error) {
       console.error("selectPaymentMode failed", error);
     } finally {
+      paymentModeRequestsInFlightRef.current = Math.max(
+        paymentModeRequestsInFlightRef.current - 1,
+        0
+      );
       setMopSelectionLoading(false);
     }
   };
+
+  // COD is the only mode written to the cart on tab selection, and firestone
+  // only clears it when the tab changes away from COD within one mount. After
+  // a remount (e.g. Home -> Checkout) the cart still holds COD + its charge
+  // while the UI defaults to the first option. Reconcile once per mount:
+  // desktop restores the COD tab; tablet/mobile (where COD is a confirm modal)
+  // clears the stale COD so the charge leaves the price summary.
+  const appliedCodCharge = getAppliedCodCharge(bagData);
+  const isServerCodApplied = appliedCodCharge > 0;
+  const codPaymentOption = paymentOption?.payment_option?.find(
+    (option) => option?.name === "COD"
+  );
+  useEffect(() => {
+    const previousSelectedTab = lastSeenSelectedTabRef.current;
+    lastSeenSelectedTabRef.current = selectedTab;
+
+    if (!isServerCodApplied || selectedTab === "COD") {
+      staleCodResetAttemptedRef.current = false;
+      staleCodResetFailuresRef.current = 0;
+    }
+
+    // Leaving COD within this mount is reset by firestone's own tab effect
+    // (or deliberately skipped via shouldSkipNextCodReset); never add a second.
+    if (previousSelectedTab === "COD" && selectedTab !== "COD") {
+      staleCodResetAttemptedRef.current = true;
+    }
+
+    if (
+      enableLinkPaymentOption ||
+      id ||
+      isResumeSplitCheckout ||
+      currentStep !== 2 ||
+      !Array.isArray(paymentOption?.payment_option) ||
+      !selectedTab
+    ) {
+      return;
+    }
+
+    const isInitialReconcile = !hasReconciledInitialPaymentModeRef.current;
+    hasReconciledInitialPaymentModeRef.current = true;
+
+    if (!isServerCodApplied || selectedTab === "COD") {
+      return;
+    }
+
+    const isDesktopViewport =
+      isRunningOnClient() && window.innerWidth > PAYMENT_TABLET_MAX_WIDTH;
+
+    if (
+      isInitialReconcile &&
+      isDesktopViewport &&
+      codPaymentOption &&
+      !shouldHideCodOption &&
+      !isSplitPayEnabled
+    ) {
+      // Mirror selectMop("COD") so the place-order coupon check uses COD.
+      const codSubMop =
+        codPaymentOption?.list?.find((item) => item?.code === "COD") ||
+        codPaymentOption?.list?.[0];
+      fpi.custom.setValue("validateCouponPayload", {
+        id: cart_id,
+        addressId: address_id,
+        paymentMode: "COD",
+        aggregatorName: codSubMop?.aggregator_name,
+        paymentIdentifier: codSubMop?.code ?? "",
+        merchantCode: codSubMop?.merchant_code,
+      });
+      setSelectedTab("COD");
+      return;
+    }
+
+    // In-flight guard: never race another payment-mode request.
+    if (
+      staleCodResetAttemptedRef.current ||
+      paymentModeRequestsInFlightRef.current > 0
+    ) {
+      return;
+    }
+
+    if (staleCodResetFailuresRef.current >= MAX_STALE_COD_RESET_ATTEMPTS) {
+      return;
+    }
+
+    // Set synchronously so a re-run in the same commit cannot fire a second
+    // reset; cleared again below if this one does not land.
+    staleCodResetAttemptedRef.current = true;
+    selectPaymentMode({
+      id: cart_id,
+      address_id,
+      payment_mode: "",
+      aggregator_name: "",
+    }).then((result) => {
+      // executeGQL resolves with `errors` rather than rejecting, and
+      // selectPaymentMode resolves undefined when it catches, so both count.
+      const response = result?.response;
+      if (!response?.errors?.length && response?.data?.selectPaymentMode) {
+        return;
+      }
+
+      // The cart may still hold COD and its charge. Allow another attempt and
+      // force a re-run, which re-checks every condition (tab, COD charge,
+      // in-flight requests) against the refreshed cart before retrying.
+      staleCodResetAttemptedRef.current = false;
+      staleCodResetFailuresRef.current += 1;
+      if (staleCodResetFailuresRef.current >= MAX_STALE_COD_RESET_ATTEMPTS) {
+        showSnackbar(t("resource.common.error_message"), "error");
+        return;
+      }
+      setStaleCodRetryToken((token) => token + 1);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    staleCodRetryToken,
+    selectedTab,
+    isServerCodApplied,
+    paymentOption,
+    currentStep,
+    shouldHideCodOption,
+    isSplitPayEnabled,
+    enableLinkPaymentOption,
+    isResumeSplitCheckout,
+    mopSelectionLoading,
+  ]);
 
   useEffect(() => {
     fpi.executeGQL(PAYMENT_AGG);
@@ -924,7 +1099,72 @@ const usePayment = (fpi) => {
       },
     };
   };
+  const storeCreditRecoveryRef = useRef({ running: false, pending: false });
+
+  const recoverUnavailableStoreCredit = async () => {
+    if (storeCreditRecoveryRef.current.running) return true;
+    const paymentOptions = paymentOption?.payment_option;
+    const storeCreditAmount = bagData?.breakup_values?.display?.find(
+      (item) => item.key === "store_credit"
+    )?.value;
+    const hasAppliedStoreCredit = Math.abs(Number(storeCreditAmount) || 0) > 0;
+    const shouldRemoveCredit =
+      !enableLinkPaymentOption &&
+      hasAppliedStoreCredit &&
+      Array.isArray(paymentOptions) &&
+      !paymentOptions.some(
+        (option) => option?.name === "CREDITNOTE" && option?.list?.length > 0
+      );
+    if (!shouldRemoveCredit && !storeCreditRecoveryRef.current.pending) return false;
+
+    storeCreditRecoveryRef.current = { running: true, pending: true };
+    setCreditUpdating(true);
+    setIsPaymentLoading(true);
+    try {
+      const removal = await fpi.executeGQL(UPDATE_CART_BREAKUP, {
+        b: true,
+        buyNow,
+        id: cart_id,
+        updateCartBreakupRequestInput: { store_credit: false },
+      });
+      if (removal?.errors?.length || !removal?.data?.updateCartBreakup) {
+        throw new Error("Store credit removal failed");
+      }
+
+      const refreshed = await fetchCartDetails(fpi, { buyNow });
+      const cart = refreshed?.data?.cart;
+      const display = cart?.breakup_values?.display;
+      if (
+        refreshed?.errors?.length ||
+        !Array.isArray(display) ||
+        !display.some((item) => item.key === "total") ||
+        Math.abs(Number(display.find((item) => item.key === "store_credit")?.value) || 0) > 0
+      ) {
+        throw new Error("Unable to refresh cart after removing store credit");
+      }
+      await refreshPaymentOptionsFromCart(cart, true);
+      setIsCreditNoteApplied(false);
+      fpi.custom.setValue("creditNoteApplied", false);
+      setPartialPaymentOption(undefined);
+      setSelectedTab("");
+      storeCreditRecoveryRef.current.pending = false;
+      showSnackbar(
+        t("resource.checkout.store_credit_unavailable"),
+        "success"
+      );
+    } catch (error) {
+      showSnackbar(t("resource.checkout.store_credit_recovery_failed"), "error");
+    } finally {
+      storeCreditRecoveryRef.current.running = false;
+      setCreditUpdating(false);
+      setIsPaymentLoading(false);
+    }
+    return true;
+  };
+
   const proceedToPay = async (mode, paymentPayload = {}) => {
+    if (await recoverUnavailableStoreCredit()) return;
+
     const {
       selectedCard,
       selectedCardCvv,
@@ -941,6 +1181,10 @@ const usePayment = (fpi) => {
       splitPaymentOrderId,
       forceSplitCodPayment,
       upiSaveForLaterChecked,
+      // Optional (theme-template): told the order id as soon as a payment-link
+      // UPI order exists, so "Cancel payment" can enable before the gateway
+      // hand-off returns. Payment links never emit order.checkedout.
+      onUpiOrderCreated,
     } = paymentPayload;
     const shouldForceSplitCodPayment = isSplitPayValue(forceSplitCodPayment);
 
@@ -1113,6 +1357,15 @@ const usePayment = (fpi) => {
     const hasActiveSplitOrder =
       shouldSubmitSplitPayment &&
       Boolean(splitPaymentOrderId || resolvedSplitPaymentOrderId);
+    // Existing split/link orders have already passed cart validation at creation.
+    if (!isResumeSplitCheckout && !hasActiveSplitOrder && !enableLinkPaymentOption) {
+      const quantityError = await validateCheckoutQuantity(fpi, { buyNow, cartId: cart_id });
+      if (quantityError) {
+        showSnackbar(quantityError, "error");
+        return;
+      }
+    }
+
     const getSplitSessionValue = (key) => {
       if (!isRunningOnClient()) {
         return "";
@@ -1275,12 +1528,13 @@ const usePayment = (fpi) => {
           payment_mode: payload.payment_mode,
           aggregator_name: payload.aggregator_name,
           payment_identifier:
-            payload.payment_identifier ||
-            payload.payment?.code ||
-            payload.payment?.payment_mode_id ||
-            payload.payment?.card_id ||
-            payload.payment?.name ||
-            "",
+            payload.payment_mode === "CARD"
+              ? payload.payment_identifier || payload.payment?.card_id || ""
+              : payload.payment_identifier ||
+                payload.payment?.code ||
+                payload.payment?.payment_mode_id ||
+                payload.payment?.name ||
+                "",
           merchant_code:
             payload.merchant_code ||
             payload.payment?.merchant_code ||
@@ -1288,7 +1542,11 @@ const usePayment = (fpi) => {
             "",
           payment: payload.payment || {},
           paymentflow: payload.paymentflow || {},
-          name: payload.name || payload.payment?.name || payload.payment_mode,
+          // For cards, payment.name is the cardholder, not the payment method.
+          name:
+            payload.payment_mode === "CARD"
+              ? "CARD"
+              : payload.name || payload.payment?.name || payload.payment_mode,
           shipment_id: payload.shipment_id,
           upi_app: payload.upi_app || "",
           failure_callback_url: getSplitFailureCallbackUrl({
@@ -1656,6 +1914,19 @@ const usePayment = (fpi) => {
           let finalres;
           if (enableLinkPaymentOption) {
             const linkOrderInfo = await createLinkOrder(selectedUPIData);
+            if (typeof onUpiOrderCreated === "function") {
+              const linkOrderId =
+                linkOrderInfo?.data?.merchant_order_id ||
+                paymentLinkData?.external_order_id ||
+                "";
+              if (
+                linkOrderInfo &&
+                linkOrderInfo.success !== false &&
+                linkOrderId
+              ) {
+                onUpiOrderCreated(linkOrderId);
+              }
+            }
             finalres = await submitPayment({
               ...baseLinkCheckoutPayload(selectedUPIData),
               ...upiExtras,
@@ -1781,7 +2052,10 @@ const usePayment = (fpi) => {
         handleCheckoutError(res);
       },
 
-      COD: async () => handlers.PP(),
+      COD: async () => {
+        setErrorMessage("");
+        return handlers.PP();
+      },
       PP: async () => {
         let validateCouponCode = true;
         setIsPaymentLoading(true);
@@ -1873,10 +2147,8 @@ const usePayment = (fpi) => {
             return;
           }
 
-          if (res?.error?.message) {
-            setIsPaymentLoading(false);
-            setErrorMessage(res?.payload?.message);
-          }
+          setIsPaymentLoading(false);
+          handleCheckoutError(res);
         } else {
           setIsPaymentLoading(false);
         }
@@ -2210,8 +2482,9 @@ const usePayment = (fpi) => {
     return true;
   };
 
-  const refreshPaymentOptionsFromCart = async (cartData) => {
+  const refreshPaymentOptionsFromCart = async (cartData, forceRefresh = false) => {
     if (!cartData) {
+      if (forceRefresh) throw new Error("Cart not available");
       return;
     }
 
@@ -2221,6 +2494,7 @@ const usePayment = (fpi) => {
 
     const resolvedCartId = cart_id || cartData?.id;
     if (!resolvedCartId) {
+      if (forceRefresh) throw new Error("Cart ID not available");
       console.error("Cart ID not available for payment options");
       return;
     }
@@ -2235,11 +2509,15 @@ const usePayment = (fpi) => {
         ? { orderId: resolvedSplitPaymentOrderId }
         : {}),
     };
-    if (shouldSkipDuplicatePaymentModeRoutesRequest(paymentPayload)) {
+    if (!forceRefresh && shouldSkipDuplicatePaymentModeRoutesRequest(paymentPayload)) {
       return;
     }
 
-    await fpi.executeGQL(PAYMENT_OPTIONS, paymentPayload);
+    const response = await fpi.executeGQL(PAYMENT_OPTIONS, paymentPayload);
+    if (forceRefresh && (response?.errors?.length ||
+      !Array.isArray(response?.data?.paymentModeRoutes?.payment_options?.payment_option))) {
+      throw new Error("Unable to refresh payment options");
+    }
   };
 
   const updateStoreCredits = async (store_credit = false) => {
@@ -2343,6 +2621,7 @@ const usePayment = (fpi) => {
     showUpiRedirectionModal,
     loggedIn,
     proceedToPay,
+    recoverUnavailableStoreCredit,
     createSplitOrder,
     getTotalValue,
     PaymentOptionsList,
@@ -2371,6 +2650,7 @@ const usePayment = (fpi) => {
     enableLinkPaymentOption,
     paymentLinkData,
     isApiLoading,
+    showSnackbar,
     getLinkOrderDetails,
     creditUpdating,
     isPaymentLoading,

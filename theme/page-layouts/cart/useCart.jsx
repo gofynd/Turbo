@@ -6,7 +6,13 @@ import {
   CART_META_UPDATE,
   APPLY_REWARD_POINTS,
 } from "../../queries/cartQuery";
-import { useAccounts, useWishlist, useSnackbar } from "../../helper/hooks";
+import {
+  useAccounts,
+  useWishlist,
+  useSnackbar,
+  useThemeConfig,
+  useThemeFeature,
+} from "../../helper/hooks";
 import useInternational from "../../components/header/useInternational";
 import useHeader from "../../components/header/useHeader";
 import {
@@ -19,7 +25,19 @@ import {
   useNavigate,
   useGlobalTranslation,
 } from "fdk-core/utils";
-import { translateDynamicLabel } from "../../helper/utils";
+import {
+  translateDynamicLabel,
+  rejectsQuantityUpdate,
+  exceedsCartQuantity,
+  CART_QUANTITY_MESSAGE,
+  CART_CHECKOUT_MESSAGE,
+  withCartQuantityLock,
+  readCurrentCart,
+} from "../../helper/utils";
+import {
+  getHeaderCountrySwitch,
+  getCartAddressIdForCountry,
+} from "../../helper/header-country-switch";
 
 /**
  * Generates a consistent key for cart items to ensure reliable item identification
@@ -48,6 +66,28 @@ function generateCartItemKey(item, index = 0) {
   return `item_${index}_${storeUid}_${itemIndex}`;
 }
 
+function buildRemoveCartLinePayload(itemDetails, index = 0) {
+  const itemIndex = itemDetails?.article?.item_index ?? index;
+  const itemSize = itemDetails?.article?.size;
+  const customJsonKey = "_custom_json";
+  const customJson = itemDetails?.article?.[customJsonKey];
+  const cartItem = {
+    article_id: `${itemDetails?.product?.uid}_${itemSize}`,
+    item_id: itemDetails?.product?.uid,
+    item_size: itemSize,
+    item_index: itemIndex,
+    quantity: 0,
+    identifiers: {
+      identifier: itemDetails?.identifiers?.identifier,
+    },
+    fulfillment_option_slug: itemDetails?.article?.fulfillment_option?.slug,
+  };
+  if (customJson && Object.keys(customJson).length > 0) {
+    cartItem[customJsonKey] = customJson;
+  }
+  return cartItem;
+}
+
 export function fetchCartDetails(fpi, payload = {}) {
   const defaultPayload = {
     buyNow: false,
@@ -56,7 +96,7 @@ export function fetchCartDetails(fpi, payload = {}) {
     includeCodCharges: true,
     ...payload,
   };
-  return fpi?.executeGQL?.(CART_DETAILS, defaultPayload);
+  return fpi?.executeGQL?.(CART_DETAILS, defaultPayload, { skipCache: true });
 }
 
 const useCart = (fpi, isActive = true, options = {}) => {
@@ -75,7 +115,8 @@ const useCart = (fpi, isActive = true, options = {}) => {
   const { cartItemCount } = useHeader(fpi);
   const navigate = useNavigate();
   const { showSnackbar } = useSnackbar();
-  const { selectedAddress } = useGlobalStore(fpi?.getters?.CUSTOM_VALUE) || {};
+  const { selectedAddress, cartQuantityValidationPending = false } =
+    useGlobalStore(fpi.getters.CUSTOM_VALUE) || {};
   const [isLoading, setIsLoading] = useState(true);
   const [isCartUpdating, setIsCartUpdating] = useState(false);
   const [modeLoading, setIsModeLoading] = useState(false);
@@ -100,7 +141,13 @@ const useCart = (fpi, isActive = true, options = {}) => {
   const [customerCheckoutMode, setCustomerCheckoutMode] = useState("");
 
   const { openLogin } = useAccounts({ fpi });
-  const { addToWishList } = useWishlist({ fpi });
+  const { addToWishList, addManyToWishlist } = useWishlist({ fpi });
+  const { isServiceability } = useThemeFeature({ fpi });
+  const { globalConfig } = useThemeConfig({ fpi });
+  // The header renders the "Deliver to" modal on cart pages only when it
+  // keeps its full navigation there (see header.jsx hideNavList).
+  const canAskLocationOnCart =
+    isServiceability && !globalConfig?.show_secondary_header_on_checkout;
 
   const buyNow = JSON.parse(searchParams?.get("buy_now") || "false");
 
@@ -132,16 +179,15 @@ const useCart = (fpi, isActive = true, options = {}) => {
 
   useEffect(() => {
     if (!isActive) return;
-      // Only show full loading state on initial load (no cart items yet)
-      // For subsequent refetches (e.g., after pincode change), keep showing existing cart
-      // This prevents the "flash of empty cart" issue after login
-      const hasExistingCartData = items && items.length > 0;
-      if (!hasExistingCartData) {
-        setIsLoading(true);
-      }
-      fetchCartDetails(fpi, { buyNow }).then(() => setIsLoading(false));
-    
-  }, [fpi, i18nDetails?.currency?.code, deliveryLocationStr,isActive]);
+    // Only show full loading state on initial load (no cart items yet)
+    // For subsequent refetches (e.g., after pincode change), keep showing existing cart
+    // This prevents the "flash of empty cart" issue after login
+    const hasExistingCartData = items && items.length > 0;
+    if (!hasExistingCartData) {
+      setIsLoading(true);
+    }
+    fetchCartDetails(fpi, { buyNow }).then(() => setIsLoading(false));
+  }, [fpi, i18nDetails?.currency?.code, deliveryLocationStr, isActive]);
 
   const isAnonymous = appFeatures?.landing_page?.continue_as_guest;
   const isGstInput =
@@ -191,7 +237,10 @@ const useCart = (fpi, isActive = true, options = {}) => {
   }, [items]);
 
   const currencySymbol = useMemo(
-    () => cart_items?.currency?.symbol || "₹",
+    () =>
+      cart_items?.breakup_values?.display?.[0]?.currency_symbol ||
+      cart_items?.currency?.symbol ||
+      "₹",
     [cart_items]
   );
 
@@ -267,6 +316,13 @@ const useCart = (fpi, isActive = true, options = {}) => {
     if (event) {
       event.stopPropagation();
     }
+    if (
+      operation !== "remove_item" &&
+      rejectsQuantityUpdate(cart_items, itemDetails?.quantity, totalQuantity)
+    ) {
+      showSnackbar(CART_QUANTITY_MESSAGE, "error");
+      return { success: false, message: CART_QUANTITY_MESSAGE };
+    }
     setIsCartUpdating(true);
     setGlobalCartBusy(true);
 
@@ -313,8 +369,27 @@ const useCart = (fpi, isActive = true, options = {}) => {
         },
       };
 
-      return fpi
-        .executeGQL(CART_UPDATE, payload, { skipStoreUpdate: shouldFreezeCart })
+      return withCartQuantityLock(fpi, async () => {
+        const latestCart = await readCurrentCart(fpi, { buyNow });
+        const currentItem = latestCart.items.find((item) =>
+          item.identifiers?.identifier != null &&
+          item.identifiers.identifier === itemDetails.identifiers?.identifier
+        ) || latestCart.items[itemIndex];
+        if (
+          operation !== "remove_item" &&
+          (!currentItem || rejectsQuantityUpdate(latestCart, currentItem.quantity, totalQuantity))
+        ) {
+          throw new Error(CART_QUANTITY_MESSAGE);
+        }
+        const response = await fpi.executeGQL(CART_UPDATE, payload, {
+          skipStoreUpdate: shouldFreezeCart,
+          skipCache: true,
+        });
+        if (response?.data?.updateCart?.success) {
+          await fetchCartDetails(fpi, { buyNow });
+        }
+        return response;
+      })
         .then((res) => {
           return res;
         })
@@ -329,8 +404,6 @@ const useCart = (fpi, isActive = true, options = {}) => {
                 "success"
               );
             }
-
-            await fetchCartDetails(fpi, { buyNow });
 
             if (isRewardApplied) {
               await onApplyLoyaltyPoints(true, false);
@@ -362,9 +435,11 @@ const useCart = (fpi, isActive = true, options = {}) => {
 
         .catch((error) => {
           console.error(error);
+          showSnackbar(error.message, "error");
           if (shouldFreezeCart) {
             setFrozenCartItems(null);
           }
+          return { success: false, message: error.message };
         })
         .finally(() => {
           setIsCartUpdating(false);
@@ -380,16 +455,49 @@ const useCart = (fpi, isActive = true, options = {}) => {
     }
   }
 
-  function gotoCheckout() {
-    if (cart_items?.id) {
-      // Get selected address ID from global store if available
-      // This is updated when address is applied via applyAddressToCart
-      const addressId = selectedAddress?.id || cart_items?.address_id || "";
-      const checkoutUrl = `/cart/checkout?id=${cart_items.id}${addressId ? `&address_id=${addressId}` : ""}`;
-      navigate(checkoutUrl);
-    } else {
-      navigate("/cart/bag");
+  async function gotoCheckout() {
+    if (exceedsCartQuantity(cart_items)) {
+      showSnackbar(CART_CHECKOUT_MESSAGE, "error");
+      return;
     }
+    const cartId = cart_items?.id;
+    if (!cartId) {
+      navigate("/cart/bag");
+      return;
+    }
+
+    // After a header country switch the cart's stored address belongs to the
+    // previous country. A guest first chooses a location for the new country
+    // here, so items that cannot be delivered there are flagged on the cart.
+    const switchedCountryIso = getHeaderCountrySwitch(fpi);
+    if (
+      switchedCountryIso &&
+      canAskLocationOnCart &&
+      !isLoggedIn &&
+      !selectedAddress
+    ) {
+      fpi.custom.setValue("serviceabilityModalSource", "manual");
+      fpi.custom.setValue("serviceabilityModalDismissed", false);
+      fpi.custom.setValue("isServiceabilityModalOpen", true);
+      return;
+    }
+
+    // Checkout can collect an address when none has been selected on the cart.
+    const addressId =
+      selectedAddress?.id || getCartAddressIdForCountry(fpi, cart_items);
+    const checkoutParams = new URLSearchParams({ id: cartId });
+    if (!addressId) {
+      navigate(`/cart/checkout?${checkoutParams.toString()}`);
+      return;
+    }
+
+    checkoutParams.set("address_id", addressId);
+    navigate(`/cart/checkout?${checkoutParams.toString()}`, {
+      state: {
+        autoNaviagtedFromCart: true,
+        addrId: addressId,
+      },
+    });
   }
 
   function openRemoveModal() {
@@ -463,6 +571,132 @@ const useCart = (fpi, isActive = true, options = {}) => {
       openLogin();
     }
   };
+
+  async function clearEntireCart({ suppressSuccessSnackbar = false } = {}) {
+    if (!items?.length) {
+      return true;
+    }
+    setIsCartUpdating(true);
+    setGlobalCartBusy(true);
+    try {
+      const payload = {
+        b: true,
+        i: true,
+        buyNow,
+        updateCartRequestInput: {
+          items: items.map((itemDetails, index) =>
+            buildRemoveCartLinePayload(itemDetails, index)
+          ),
+          operation: "remove_item",
+        },
+      };
+
+      const res = await fpi.executeGQL(CART_UPDATE, payload, {
+        skipStoreUpdate: false,
+      });
+      const lastResponse = res?.data?.updateCart;
+
+      if (!lastResponse?.success) {
+        showSnackbar(
+          translateDynamicLabel(lastResponse?.message, t) ||
+            t("resource.cart.failed_to_action_cart", { action: "clear" }),
+          "error"
+        );
+        return false;
+      }
+
+      if (!suppressSuccessSnackbar) {
+        showSnackbar(
+          translateDynamicLabel(lastResponse?.message, t) ||
+            t("resource.cart.cart_cleared_success"),
+          "success"
+        );
+      }
+      await fetchCartDetails(fpi, { buyNow });
+      if (isRewardApplied) {
+        await onApplyLoyaltyPoints(true, false);
+      }
+      return true;
+    } catch (err) {
+      console.error(err);
+      showSnackbar(
+        t("resource.cart.failed_to_action_cart", { action: "clear" }),
+        "error"
+      );
+      return false;
+    } finally {
+      setIsCartUpdating(false);
+      setGlobalCartBusy(false);
+    }
+  }
+
+  async function handleMoveAllToWishlist() {
+    if (!items?.length) {
+      return false;
+    }
+    if (!isLoggedIn) {
+      openLogin();
+      return false;
+    }
+    setIsMovingToWishlist(true);
+    setIsCartUpdating(true);
+    setGlobalCartBusy(true);
+    try {
+      const uniqueProducts = [
+        ...new Map(
+          items
+            .filter((item) => item?.product?.uid)
+            .map((item) => [item.product.uid, item.product])
+        ).values(),
+      ];
+      const { success } = await addManyToWishlist(uniqueProducts);
+      if (!success) {
+        // Never clear the cart unless every product is confirmed in the
+        // wishlist — otherwise a failed mutation silently discards the items.
+        showSnackbar(
+          t("resource.cart.failed_to_action_cart", { action: "update" }),
+          "error"
+        );
+        return false;
+      }
+      const cleared = await clearEntireCart({ suppressSuccessSnackbar: true });
+      if (cleared) {
+        const messageKey = "resource.cart.all_moved_to_wishlist";
+        const translatedMessage = t(messageKey);
+        showSnackbar(
+          !translatedMessage || translatedMessage === messageKey
+            ? "All items moved to wishlist"
+            : translatedMessage,
+          "success"
+        );
+      }
+      return cleared;
+    } catch (err) {
+      console.error(err);
+      showSnackbar(
+        translateDynamicLabel(err?.message, t) ||
+          t("resource.cart.failed_to_action_cart", { action: "update" }),
+        "error"
+      );
+      return false;
+    } finally {
+      setIsMovingToWishlist(false);
+      setIsCartUpdating(false);
+      setGlobalCartBusy(false);
+    }
+  }
+
+  async function handleClearEntireCart() {
+    if (!items?.length) {
+      return false;
+    }
+    setIsRemoving(true);
+    try {
+      return await clearEntireCart({ suppressSuccessSnackbar: false });
+    } finally {
+      setIsRemoving(false);
+    }
+  }
 
   const [isLoyaltyLoading, setIsLoyaltyLoading] = useState(false);
 
@@ -540,7 +774,7 @@ const useCart = (fpi, isActive = true, options = {}) => {
     isLoyaltyLoading,
     isLoading,
     showCartShimmer,
-    isCartUpdating,
+    isCartUpdating: isCartUpdating || cartQuantityValidationPending,
     isLoggedIn,
     cartData: cart_items,
     checkoutMode,
@@ -550,7 +784,19 @@ const useCart = (fpi, isActive = true, options = {}) => {
     cartItemCount,
     currencySymbol,
     isAnonymous,
-    isValid: cart_items?.is_valid,
+    isValid:
+      cart_items?.is_valid &&
+      !isCartUpdating && !cartQuantityValidationPending,
+    cartQuantityError: exceedsCartQuantity(cart_items)
+      ? CART_CHECKOUT_MESSAGE
+      : "",
+    onValidateCartQuantity: (item, quantity) => {
+      if (rejectsQuantityUpdate(cart_items, item?.quantity, quantity)) {
+        showSnackbar(CART_QUANTITY_MESSAGE, "error");
+        return false;
+      }
+      return true;
+    },
     isNotServicable,
     isOutOfStock,
     isGstInput,
@@ -567,6 +813,8 @@ const useCart = (fpi, isActive = true, options = {}) => {
     onRemoveIconClick: openRemoveModal,
     onRemoveButtonClick: handleRemoveItem,
     onWishlistButtonClick: handleMoveToWishlist,
+    onMoveAllToWishlist: handleMoveAllToWishlist,
+    onClearEntireCart: handleClearEntireCart,
     onCloseRemoveModalClick: closeRemoveModal,
     onPriceDetailsClick,
     updateCartCheckoutMode,

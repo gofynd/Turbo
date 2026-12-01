@@ -2,6 +2,12 @@
 
 @inline-padding: 24px;
 
+.locationModalOverlay {
+  // Modal base CSS is imported after this module, so force this portal above
+  // the minicart's right-drawer overlay regardless of stylesheet order.
+  z-index: (@header + 2) !important;
+}
+
 .locationModaContainer {
   @media @desktop {
     width: 450px;
@@ -13,6 +19,7 @@
 
   @media @tablet {
     height: 100dvh;
+    max-height: 100%;
   }
 
   &.isMapView {
@@ -179,6 +186,73 @@
   }
 }
 
+.mapCloseButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  padding: 8px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+
+  svg {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+.mobileSearchCloseButton {
+  display: none;
+}
+
+@media @tablet {
+  .modalHeader.mobileFooterHeader,
+  .mapHeader.mobileFooterHeader {
+    display: none;
+  }
+
+  .searchHeaderCloseButton {
+    display: none;
+  }
+
+  .locationSearchRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-inline: @inline-padding;
+
+    &.withMobileClose {
+      padding-block-start: 12px;
+      padding-inline-end: 16px;
+      gap: 16px;
+    }
+
+    .placesInputWrapper {
+      flex: 1;
+      min-width: 0;
+      padding-inline: 0;
+
+      input {
+        min-width: 0;
+      }
+    }
+  }
+
+  .mobileSearchCloseButton {
+    display: flex;
+    width: 44px;
+    height: 44px;
+  }
+
+  .mapSearchCloseButton {
+    background: @PageBackground;
+  }
+}
+
 .mapContainer {
   position: relative;
   width: 100%;
@@ -301,13 +375,22 @@
   }
 }
 
-.autocompleteWrapper {
-  height: 48px;
+.mapSearchRow {
   position: absolute;
   z-index: 1;
   top: 24px;
   left: 24px;
   right: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.autocompleteWrapper {
+  height: 48px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
   background: @PageBackground;
   border: 1px solid @DividerStokes;
   border-radius: @ButtonRadius;

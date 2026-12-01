@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Voettekstlogo Maximale hoogte (mobiel)",
         "footer_logo_max_height_desktop": "Maximale hoogte voettekstlogo (bureaublad)",
         "open_same_tab": "Open sociale links op hetzelfde tabblad",
-        "open_same_tab_info": "Controleer dit om sociale media -links op hetzelfde tabblad te openen in plaats van een nieuwe"
+        "open_same_tab_info": "Controleer dit om sociale media -links op hetzelfde tabblad te openen in plaats van een nieuwe",
+        "footer_nav_link_target": "Footernavigatielinks openen in",
+        "footer_nav_link_target_info": "Kies waar footermenulinks worden geopend. 'Instelling voor sociale links volgen' behoudt het eerdere gedrag: footerlinks openen in een nieuw tabblad wanneer 'Open sociale links op hetzelfde tabblad' is aangevinkt.",
+        "footer_nav_link_target_inherit": "Instelling voor sociale links volgen",
+        "footer_nav_link_target_same_tab": "Hetzelfde tabblad",
+        "footer_nav_link_target_new_tab": "Nieuw tabblad"
       },
       "cart_and_button_configuration": {
         "cart_options": "Winkelwagenopties",

@@ -228,6 +228,8 @@
 }
 
 .ordersLoader {
+  // Keep the spinner's overlay z-index below the sticky navigation.
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;

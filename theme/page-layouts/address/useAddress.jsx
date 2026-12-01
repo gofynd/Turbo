@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useGlobalStore } from "fdk-core/utils";
 import {
   ADDRESS_LIST,
@@ -8,6 +8,8 @@ import {
 } from "../../queries/addressQuery";
 import useInternational from "../../components/header/useInternational";
 import { useAddressFormSchema, useGoogleMapConfig } from "../../helper/hooks";
+import { getAddressInput } from "../../helper/address-input";
+import { getAddressCountryOptions, findAddressCountry } from "../../helper/address-country";
 
 const useAddress = (fpi, pageName) => {
   const {
@@ -23,17 +25,62 @@ const useAddress = (fpi, pageName) => {
   const [countrySearchText, setCountrySearchText] = useState("");
   const { isGoogleMap, mapApiKey } = useGoogleMapConfig({ fpi });
 
-  useEffect(() => {
-    if (currentCountry) {
-      setSelectedCountry(currentCountry);
-    }
-  }, [currentCountry]);
+  const countryChangeRequest = useRef(0);
+  // The header country this effect has already acted on. Tracking it means a
+  // user-driven selection (handled in setI18nDetails) is never reverted just
+  // because it differs from the header.
+  const syncedHeaderCountry = useRef(null);
+  const [countryLoadError, setCountryLoadError] = useState(false);
 
+  // The header can change the global delivery country. Adopt it only once its
+  // schema has loaded: showing a country while countryDetails still describes
+  // the previous one would validate the form against the wrong address fields
+  // and phone rules. On failure the previous selection is kept and the failure
+  // is surfaced through countryLoadError.
   useEffect(() => {
-    fetchCountrieDetails({
-      countryIsoCode: selectedCountry?.iso2,
-    });
-  }, [selectedCountry]);
+    const iso2 = currentCountry?.iso2;
+    if (!iso2 || syncedHeaderCountry.current === iso2) return undefined;
+    syncedHeaderCountry.current = iso2;
+
+    if (iso2 === countryDetails?.iso2) {
+      setCountryLoadError(false);
+      setSelectedCountry(currentCountry);
+      return undefined;
+    }
+
+    let active = true;
+    countryChangeRequest.current += 1;
+    const request = countryChangeRequest.current;
+    const fail = () => {
+      if (!active || request !== countryChangeRequest.current) return;
+      // Allow a later render to retry this country.
+      syncedHeaderCountry.current = null;
+      setCountryLoadError(true);
+    };
+
+    fetchCountrieDetails(
+      { countryIsoCode: iso2 },
+      { skipStoreUpdate: true }
+    )
+      .then((response) => {
+        if (!active || request !== countryChangeRequest.current) return;
+        if (
+          response?.errors?.length ||
+          response?.data?.country?.iso2 !== iso2
+        ) {
+          fail();
+          return;
+        }
+        setCountryLoadError(false);
+        setSelectedCountry(currentCountry);
+        fpi.custom.setValue("countryDetails", response.data.country);
+      })
+      .catch(fail);
+
+    return () => {
+      active = false;
+    };
+  }, [currentCountry?.iso2, countryDetails?.iso2]);
 
   const { formSchema } = useAddressFormSchema({
     fpi,
@@ -43,37 +90,50 @@ const useAddress = (fpi, pageName) => {
     addressFields: countryDetails?.fields?.address,
   });
 
-  function convertDropDownField(inputField) {
-    return {
-      key: inputField.name,
-      display: inputField.name,
-    };
-  }
 
-  const setI18nDetails = (e) => {
-    const selectedCountry = countryCurrencies.find(
-      (country) => country.name === e
-    );
-    setSelectedCountry(selectedCountry);
-    fetchCountrieDetails({ countryIsoCode: selectedCountry?.iso2 });
+
+  // Commit the selected country only once its schema has loaded, so the form
+  // can never show one country while validating against another's address
+  // fields and phone rules. Mirrors the checkout and profile address flows.
+  // Resolves true when the country was applied, false when it was not.
+  const setI18nDetails = async (e) => {
+    const country = findAddressCountry(countryCurrencies, e);
+    if (!country?.iso2) return false;
+    if (country.iso2 === countryDetails?.iso2) {
+      setSelectedCountry(country);
+      return true;
+    }
+
+    countryChangeRequest.current += 1;
+    const request = countryChangeRequest.current;
+    let response;
+    try {
+      response = await fetchCountrieDetails(
+        { countryIsoCode: country.iso2 },
+        { skipStoreUpdate: true }
+      );
+    } catch {
+      return false;
+    }
+    // A newer country change superseded this one.
+    if (request !== countryChangeRequest.current) return false;
+    if (
+      response?.errors?.length ||
+      response?.data?.country?.iso2 !== country.iso2
+    )
+      return false;
+
+    setSelectedCountry(country);
+    fpi.custom.setValue("countryDetails", response.data.country);
+    return true;
   };
 
   const handleCountrySearch = (event) => {
     setCountrySearchText(event);
   };
 
-  const getFilteredCountries = (selectedCountry) => {
-    if (!countrySearchText) {
-      return countryCurrencies.map((country) => convertDropDownField(country)) || [];
-    }
-    return countryCurrencies?.filter(
-      (country) =>
-        country?.name
-          ?.toLowerCase()
-          ?.indexOf(countrySearchText?.toLowerCase()) !== -1 &&
-        country?.uid !== selectedCountry?.uid
-    );
-  };
+  const getFilteredCountries = () =>
+    getAddressCountryOptions(countryCurrencies, countrySearchText);
 
   const getFormattedAddress = (addr) => {
     return `${addr.address}, ${addr.area}${addr.landmark.length > 0 ? `, ${addr.landmark}` : ""}${addr.sector ? `, ${addr.sector}` : ""}${addr.city ? `, ${addr.city}` : ""}${addr.area_code ? `, - ${addr.area_code}` : ""}`;
@@ -90,9 +150,7 @@ const useAddress = (fpi, pageName) => {
       obj.country = obj.country.display_name || obj.country.name || obj.country.iso2 || String(obj.country);
     }
     const payload = {
-      address2Input: {
-        ...obj,
-      },
+      address2Input: getAddressInput(obj, { isNew: true }),
     };
     return fpi.executeGQL(ADD_ADDRESS, payload);
   };
@@ -109,9 +167,7 @@ const useAddress = (fpi, pageName) => {
     delete add?.__typename;
     const payload = {
       id: addressId,
-      address2Input: {
-        ...add,
-      },
+      address2Input: getAddressInput(add),
     };
 
     return fpi.executeGQL(UPDATE_ADDRESS, payload);
@@ -135,6 +191,7 @@ const useAddress = (fpi, pageName) => {
     getFilteredCountries,
     selectedCountry,
     countryDetails,
+    countryLoadError,
   };
 };
 

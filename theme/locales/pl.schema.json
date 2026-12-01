@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Maksymalna wysokość logo stopki (wersja mobilna)",
         "footer_logo_max_height_desktop": "Maksymalna wysokość logo stopki (komputer stacjonarny)",
         "open_same_tab": "Otwórz linki społecznościowe w tej samej zakładce",
-        "open_same_tab_info": "Sprawdź to, aby otworzyć linki do mediów społecznościowych w tej samej karcie zamiast nowej"
+        "open_same_tab_info": "Sprawdź to, aby otworzyć linki do mediów społecznościowych w tej samej karcie zamiast nowej",
+        "footer_nav_link_target": "Otwieraj linki nawigacji stopki w",
+        "footer_nav_link_target_info": "Wybierz, gdzie otwierają się linki menu stopki. „Zgodnie z ustawieniem linków społecznościowych” zachowuje dotychczasowe działanie: linki stopki otwierają się w nowej karcie, gdy zaznaczono „Otwórz linki społecznościowe w tej samej zakładce”.",
+        "footer_nav_link_target_inherit": "Zgodnie z ustawieniem linków społecznościowych",
+        "footer_nav_link_target_same_tab": "Ta sama karta",
+        "footer_nav_link_target_new_tab": "Nowa karta"
       },
       "cart_and_button_configuration": {
         "cart_options": "Opcje koszyka",

@@ -81,7 +81,15 @@ export const useSnackbar = () => {
     }
     const directivePosition = getSnackbarPosition(position);
     // Create a new snackbar and store it in the ref
-    snackbarRef.current = new Snackbar(`${message}`, {
+    // awesome-snackbar writes the message with innerHTML, so escape it to keep
+    // API or URL text from being parsed as HTML.
+    const safeMessage = `${message}`
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+    snackbarRef.current = new Snackbar(safeMessage, {
       position: directivePosition,
       style: {
         container: [
@@ -118,7 +126,7 @@ export const useRichText = (htmlContent) => {
       .replace(/\^\^([^^]+)\^\^/g, "<sup>$1</sup>")
       .replace(/,,(.*?),,/g, "<sub>$1</sub>")
       .replace(/{{youtube:(.*?)}}/g, (match, p1) => {
-        return `<iframe width="560" height="315" src="https://www.youtube.com/embed/${p1}" frameborder="0" allowfullscreen></iframe>`;
+        return `<iframe width="560" height="315" src="https://www.youtube.com/embed/${p1}" frameborder="0" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
       });
   };
 

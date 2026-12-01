@@ -5,6 +5,7 @@ import "@gofynd/theme-template/components/core/fy-image/fy-image.css";
 import {
   getProductImgAspectRatio,
   isRunningOnClient,
+  isYouTubeUrl,
   getEffectiveCarouselControls,
   isValidCustomBadge,
 } from "../../../../helper/utils";
@@ -246,7 +247,7 @@ function PdpImageGallery({
 
   const getImageURL = (srcUrl) =>
     /* eslint-disable no-unsafe-optional-chaining */
-    `http://img.youtube.com/vi/${srcUrl?.substr(srcUrl?.lastIndexOf("/") + 1)}/0.jpg`;
+    `https://img.youtube.com/vi/${srcUrl?.substr(srcUrl?.lastIndexOf("/") + 1)}/0.jpg`;
 
   const prevSlide = () => {
     if (currentImageIndex === 0) {
@@ -475,7 +476,7 @@ function PdpImageGallery({
                     )}
                     {item.type === "video" && (
                       <>
-                        {item.url.includes("youtube") ? (
+                        {isYouTubeUrl(item.url) ? (
                           <img
                             className={`${styles["thumbnailList--item"]} ${styles.videoThumbnail}`}
                             src={getImageURL(item.url)}
@@ -631,7 +632,7 @@ function PdpImageGallery({
                 )}
                 {item.type === "video" && (
                   <div className={styles.thumbnailVideoContainer}>
-                    {item.url.includes("youtube") ? (
+                    {isYouTubeUrl(item.url) ? (
                       <img
                         className={styles.thumbnailImage}
                         src={getImageURL(item.url)}

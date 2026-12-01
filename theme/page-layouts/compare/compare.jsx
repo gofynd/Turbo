@@ -7,12 +7,18 @@ import { PRODUCT_COMPARISON } from "../../queries/compareQuery";
 import ScrollToTop from "../../components/scroll-to-top/scroll-to-top";
 import useAddToCartModal from "../plp/useAddToCartModal";
 import { useThemeConfig } from "../../helper/hooks";
+import "@gofynd/theme-template/page-layouts/plp/Components/add-to-cart/add-to-cart.css";
+
 const AddToCart = React.lazy(
   () =>
     import("@gofynd/theme-template/page-layouts/plp/Components/add-to-cart/add-to-cart")
 );
 const Modal = React.lazy(
   () => import("@gofynd/theme-template/components/core/modal/modal")
+);
+const SizeGuide = React.lazy(
+  () =>
+    import("@gofynd/theme-template/page-layouts/plp/Components/size-guide/size-guide")
 );
 
 function CompareProducts({ fpi }) {
@@ -48,6 +54,7 @@ function CompareProducts({ fpi }) {
     isOpen: isAddToCartOpen,
     showSizeGuide,
     handleCloseSizeGuide,
+    is_serviceable,
     ...restAddToModalProps
   } = addToCartModalProps;
 
@@ -71,7 +78,11 @@ function CompareProducts({ fpi }) {
             closeDialog={restAddToModalProps?.handleClose}
             containerClassName={styles.addToCartContainer}
           >
-            <AddToCart {...restAddToModalProps} globalConfig={globalConfig} />
+            <AddToCart
+              {...restAddToModalProps}
+              globalConfig={globalConfig}
+              isServiceable={is_serviceable}
+            />
           </Modal>
         </Suspense>
       )}

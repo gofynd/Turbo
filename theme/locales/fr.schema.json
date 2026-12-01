@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Hauteur maximale du logo du pied de page (mobile)",
         "footer_logo_max_height_desktop": "Hauteur maximale du logo du pied de page (bureau)",
         "open_same_tab": "Ouvrez les liens sociaux dans le même onglet",
-        "open_same_tab_info": "Vérifiez ceci pour ouvrir les liens de médias sociaux dans le même onglet au lieu d'un nouveau"
+        "open_same_tab_info": "Vérifiez ceci pour ouvrir les liens de médias sociaux dans le même onglet au lieu d'un nouveau",
+        "footer_nav_link_target": "Ouvrir les liens de navigation du pied de page dans",
+        "footer_nav_link_target_info": "Choisissez où s'ouvrent les liens du menu du pied de page. « Suivre le paramètre des liens sociaux » conserve le comportement précédent : les liens du pied de page s'ouvrent dans un nouvel onglet lorsque « Ouvrez les liens sociaux dans le même onglet » est coché.",
+        "footer_nav_link_target_inherit": "Suivre le paramètre des liens sociaux",
+        "footer_nav_link_target_same_tab": "Même onglet",
+        "footer_nav_link_target_new_tab": "Nouvel onglet"
       },
       "cart_and_button_configuration": {
         "cart_options": "Options de panier",

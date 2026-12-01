@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import {
   useGlobalStore,
   useNavigate,
@@ -11,6 +11,13 @@ import {
   SELECT_ADDRESS,
 } from "../../../queries/checkoutQuery";
 import { LOCALITY } from "../../../queries/logisticsQuery";
+import { CART_DETAILS } from "../../../queries/cartQuery";
+import { ADDRESS_LIST } from "../../../queries/addressQuery";
+import { isDeliveryAddressLocationCurrent } from "../../../components/header/location-modal/delivery-location";
+import {
+  getCheckoutAddressState,
+  isCheckoutAddressConfirmed,
+} from "../../../helper/checkout-address-state";
 import {
   capitalize,
   translateDynamicLabel,
@@ -19,12 +26,44 @@ import {
 import useInternational from "../../../components/header/useInternational";
 import useHyperlocal from "../../../components/header/location-modal/useHyperlocal";
 import {
+  readDeliveryAddress,
+  getDeliverySelectionKey,
+  getDeliveryCustomerIdentity,
+  getNewAddressFormSeed,
+  getDeliveryDraftContact,
+  readLocationDetails,
+  ownsDeliveryAddress,
+  withPincodeLocality,
+} from "../../../helper/delivery-address-selection";
+import { loadCustomerDeliveryAddresses } from "../../../helper/hooks/useDeliveryAddressOwnership";
+import {
+  getAddressCountryIso,
+  getAddressCountryOptions,
+  findAddressCountry,
+  isDeliveryLocationInCountry,
+} from "../../../helper/address-country";
+import {
+  getAddressInput,
+  getAddressFieldErrors,
+} from "../../../helper/address-input";
+import {
   useAddressFormSchema,
+  useGoogleMapConfig,
   useSnackbar,
   useThemeFeature,
 } from "../../../helper/hooks";
 
-const useAddress = (setShowShipment, setShowPayment, fpi) => {
+const useAddress = (
+  setShowShipment,
+  setShowPayment,
+  fpi,
+  {
+    requireConfirmation = false,
+    ready = true,
+    onCartUpdated,
+    initialShipmentRequest,
+  } = {}
+) => {
   const { t } = useGlobalTranslation("translation");
   const allAddresses =
     useGlobalStore(fpi.getters.ADDRESS)?.address || undefined;
@@ -35,19 +74,49 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const cart_id = searchParams.get("id");
-  const address_id = searchParams.get("address_id");
+  const address_id = requireConfirmation
+    ? null
+    : searchParams.get("address_id");
   const buyNow = JSON.parse(searchParams?.get("buy_now") || "false");
   const [selectedAddressId, setSelectedAddressId] = useState(address_id || "");
   const [invalidAddressError, setInvalidAddressError] = useState(null);
   const [openModal, setOpenModal] = useState(false);
   const [isNewAddress, setIssNewAddress] = useState(true);
   const [addressItem, setAddressItem] = useState(false);
+  const countryChangeRequest = useRef(0);
 
   const [modalTitle, setModalTitle] = useState("");
   const [addressLoader, setAddressLoader] = useState(false);
   const [hideAddress, setHideAddress] = useState(false);
-  const [isShipmentLoading, setIsShipmentLoading] = useState(false);
+  const [isShipmentLoading, setIsShipmentLoading] = useState(!!address_id);
   const [isCartValid, setIsCartValid] = useState(true);
+  const initializedAddressKey = useRef(null);
+  const addressUpdatePending = useRef(false);
+  const pendingAddressId = useRef(null);
+  const checkoutScope = useRef(null);
+  const selectionRevision = useRef(0);
+  useEffect(() => {
+    const scope = { active: true, pathname: location.pathname };
+    checkoutScope.current = scope;
+    return () => {
+      scope.active = false;
+      initializedAddressKey.current = null;
+      addressUpdatePending.current = false;
+    };
+  }, [fpi, location.pathname, cart_id, buyNow]);
+  const guardCheckoutRequest = () => {
+    const scope = checkoutScope.current;
+    const identity = getDeliveryCustomerIdentity(fpi);
+    return () =>
+      !!scope?.active &&
+      checkoutScope.current === scope &&
+      getDeliveryCustomerIdentity(fpi) === identity &&
+      (typeof window === "undefined" ||
+        !window.location?.pathname ||
+        window.location.pathname === scope.pathname);
+  };
+  const getInitializationKey = (id) =>
+    JSON.stringify([getDeliveryCustomerIdentity(fpi), cart_id, buyNow, id]);
 
   const getDefaultAddress =
     allAddresses?.filter((item) => item?.is_default_address) || [];
@@ -58,6 +127,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
   const { cart_items } = CART || {};
   const { showSnackbar } = useSnackbar();
   const { isServiceability } = useThemeFeature({ fpi });
+  const { isCheckoutMap } = useGoogleMapConfig({ fpi });
 
   const {
     isInternational,
@@ -80,6 +150,8 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     // 1. Address has been successfully added (address_id exists in URL)
     // 2. We're on order-status or order-tracking page
     // 3. Addresses are still loading
+    if (isSavingAddress.current || isUserClosingModal.current) return;
+    if (requireConfirmation && allAddresses?.length) return;
     const isOrderStatusPage =
       location.pathname.includes("/order-status") ||
       location.pathname.includes("/order-tracking");
@@ -114,6 +186,8 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     // 3. We're on order-status or order-tracking page
     // 4. Address exists in allAddresses matching address_id or selectedAddressId
     // These checks must happen FIRST before any other logic
+    if (isSavingAddress.current || isUserClosingModal.current) return;
+    if (requireConfirmation && allAddresses?.length) return;
     const isOrderStatusPage =
       location.pathname.includes("/order-status") ||
       location.pathname.includes("/order-tracking");
@@ -147,8 +221,15 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
       // Check if user is actively interacting with modal (editing or explicitly adding)
       const isEditingExistingAddress = addressItem && !isNewAddress;
       const isUserExplicitlyAdding = isUserClickingAddNewAddress.current; // User clicked "Add New Address" button
-      const isUserInteracting = isEditingExistingAddress || isUserExplicitlyAdding;
-      
+      // A country change re-seeds addressItem and re-runs this effect long
+      // after the Add New Address click; the customer is still filling it in.
+      const isChangingNewAddressCountry =
+        isNewAddress && isCountryChangedInNewAddressModal.current;
+      const isUserInteracting =
+        isEditingExistingAddress ||
+        isUserExplicitlyAdding ||
+        isChangingNewAddressCountry;
+
       if (openModal && !isUserInteracting) {
         setOpenModal(false);
         setIssNewAddress(false); // Reset to prevent isAddingNewAddress from being true
@@ -166,7 +247,12 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
       // Check if user is actively interacting with modal (editing or explicitly adding)
       const isEditingExistingAddress = addressItem && !isNewAddress;
       const isUserExplicitlyAdding = isUserClickingAddNewAddress.current; // User clicked "Add New Address" button
-      const isUserInteracting = isEditingExistingAddress || isUserExplicitlyAdding;
+      const isChangingNewAddressCountry =
+        isNewAddress && isCountryChangedInNewAddressModal.current;
+      const isUserInteracting =
+        isEditingExistingAddress ||
+        isUserExplicitlyAdding ||
+        isChangingNewAddressCountry;
       
       if (openModal && !isUserInteracting) {
         setOpenModal(false);
@@ -265,10 +351,14 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
   const timeoutRef = useRef(null);
   // Track if we're currently saving an address to prevent useEffect from interfering
   const isSavingAddress = useRef(false);
+  const addressSaveRequest = useRef(null);
   // Track if user explicitly clicked "Add New Address" button (user-initiated action)
   const isUserClickingAddNewAddress = useRef(false);
   // Track if user explicitly closed the modal (clicked X button) to prevent auto-reopening
   const isUserClosingModal = useRef(false);
+  // The customer chose another country inside the open Add New Address form.
+  // That form is theirs to finish; it is cleared whenever the modal closes.
+  const isCountryChangedInNewAddressModal = useRef(false);
 
   useEffect(() => {
     // Only sync selectedCountry with currentCountry if:
@@ -295,6 +385,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
   // Cleanup timeout on unmount
   useEffect(() => {
     return () => {
+      countryChangeRequest.current += 1;
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
@@ -320,13 +411,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     }
 
     // Extract country ISO code from the selected address
-    let addressCountryIso = selectedAddress?.country_iso_code;
-    if (!addressCountryIso && selectedAddress?.country) {
-      addressCountryIso =
-        typeof selectedAddress.country === "object"
-          ? selectedAddress.country?.iso2 || selectedAddress.country.meta?.country_code
-          : selectedAddress.country;
-    }
+    const addressCountryIso = getAddressCountryIso(selectedAddress);
 
     // If address country is different from header country, fetch its details
     // This pre-loads the country details so editing works correctly on first attempt
@@ -345,7 +430,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
       )
         .then((response) => {
           // Only update state if component is still mounted and modal is still closed
-          if (isMounted && !openModal && response?.data?.country) {
+          if (isMounted && !openModal && !response?.errors?.length && response?.data?.country?.iso2 === addressCountryIso) {
             setEditingAddressCountryDetails(response.data.country);
           }
         })
@@ -378,53 +463,137 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     return editingAddressCountryDetails || countryDetails;
   }, [editingAddressCountryDetails, countryDetails]);
 
+  // A saved address can only be delivered to in the current shipping country;
+  // selectAddress rejects any other. Unknown countries stay deliverable, and
+  // with international shipping off the API alone decides, as before.
+  const shippingCountryIso = countryDetails?.iso2;
+  const isAddressDeliverable = useCallback(
+    (address) =>
+      !isInternational ||
+      isDeliveryLocationInCountry(address, { iso2: shippingCountryIso }, null),
+    [isInternational, shippingCountryIso]
+  );
+
+  // Explain the disabled Deliver button as soon as such an address is selected,
+  // with the same message selectAddress shows. Only this warning is cleared
+  // here; errors returned by selectAddress are left for it to manage.
+  useEffect(() => {
+    const address = allAddresses?.find(
+      (item) => String(item?.id) === String(selectedAddressId)
+    );
+    if (address && !isAddressDeliverable(address)) {
+      const message = t(
+        "resource.dynamic_label.the_selected_address_does_not_match_with_the_shipping_country"
+      );
+      setInvalidAddressError((current) =>
+        current?.id === address.id && current?.message === message
+          ? current
+          : { id: address.id, message, isCountryMismatch: true }
+      );
+      return;
+    }
+    setInvalidAddressError((current) =>
+      current?.isCountryMismatch ? null : current
+    );
+  }, [allAddresses, selectedAddressId, isAddressDeliverable, t]);
+
+  // Add New Address is seeded from the header location, which is pincode-only;
+  // restore the city/state its pincode lookup already resolved.
+  // Depend on values, not object identity: a new seed object resets the open
+  // form, so a store refresh with the same location must not discard input.
+  const locationDetails = useGlobalStore(fpi?.getters?.LOCATION_DETAILS);
+  const schemaCountryIso = countryDetailsForSchema?.iso2;
+  const schemaAddressFields = countryDetailsForSchema?.fields?.address;
+  const schemaFieldSlugs = Array.isArray(schemaAddressFields)
+    ? schemaAddressFields.map((field) => field?.slug).join("|")
+    : null;
+  const {
+    pincode: locationPincode,
+    area_code: locationAreaCode,
+    city: locationCity,
+    state: locationState,
+    country_iso_code: locationCountryIso,
+  } = locationDetails || {};
+  const seededAddressItem = useMemo(
+    () =>
+      withPincodeLocality(
+        addressItem,
+        {
+          pincode: locationPincode,
+          area_code: locationAreaCode,
+          city: locationCity,
+          state: locationState,
+          country_iso_code: locationCountryIso,
+        },
+        schemaCountryIso,
+        schemaFieldSlugs === null
+          ? null
+          : schemaFieldSlugs.split("|").map((slug) => ({ slug }))
+      ),
+    [
+      addressItem,
+      locationPincode,
+      locationAreaCode,
+      locationCity,
+      locationState,
+      locationCountryIso,
+      schemaCountryIso,
+      schemaFieldSlugs,
+    ]
+  );
+
   const { formSchema, defaultAddressItem } = useAddressFormSchema({
     fpi,
     countryCode: countryDetailsForSchema?.phone_code,
     countryIso: countryDetailsForSchema?.iso2,
     addressTemplate: countryDetailsForSchema?.fields?.address_template?.checkout_form,
     addressFields: countryDetailsForSchema?.fields?.address,
-    addressItem: isNewAddress ? null : addressItem, // Pass addressItem when editing
+    addressItem: seededAddressItem || null,
   });
 
-  function convertDropDownField(inputField) {
-    return {
-      key: inputField.name,
-      display: inputField.name,
-    };
-  }
 
-  const handleCountryChange = async (e) => {
+
+  const handleCountryChange = async (e, draft) => {
+    const request = ++countryChangeRequest.current;
     // Set flag to prevent useEffect from resetting our selection
     isUserChangingCountry.current = true;
-    
-    const newSelectedCountry = countryCurrencies.find(
-      (country) => country.name === e
-    );
-    
+
+    const newSelectedCountry = findAddressCountry(countryCurrencies, e);
+
     if (!newSelectedCountry) {
       isUserChangingCountry.current = false;
-      return;
+      return false;
     }
-    
-    setSelectedCountry(newSelectedCountry);
-    
+
     try {
       // Fetch country details and update store (this updates form schema)
-      const response = await fetchCountrieDetails({
-        countryIsoCode: newSelectedCountry?.iso2,
-      });
-      
-      if (response?.data?.country) {
+      const response = await fetchCountrieDetails(
+        {
+          countryIsoCode: newSelectedCountry?.iso2,
+        },
+        { skipStoreUpdate: true },
+      );
+      if (request !== countryChangeRequest.current) return false;
+
+      if (
+        !response?.errors?.length &&
+        response?.data?.country?.iso2 === newSelectedCountry.iso2
+      ) {
+        setSelectedCountry(newSelectedCountry);
         const countryInfo = response.data.country;
-        
+        // Set before setAddressItem: that update re-runs the modal effect.
+        if (openModal && isNewAddress)
+          isCountryChangedInNewAddressModal.current = true;
+        setAddressItem(draft || false);
+        fpi.custom.setValue("countryDetails", countryInfo);
+
         // Get the default currency from the selected country object
         // This ensures we use the correct currency structure
         const defaultCurrency =
           newSelectedCountry?.currencies?.find((c) => c.is_default) ||
           newSelectedCountry?.currencies?.[0] ||
           countryInfo.currency;
-        
+
         // Update global i18n details to sync header country
         // This ensures the header shows the selected country
         setI18nDetails(
@@ -433,9 +602,9 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
             phoneCode: countryInfo.phone_code,
             name: countryInfo.display_name,
           },
-          defaultCurrency?.code || countryInfo.currency?.code
+          defaultCurrency?.code || countryInfo.currency?.code,
         );
-        
+
         // Reset flag after a delay to allow all state updates to complete
         // This prevents the useEffect from resetting the country back
         // Clear any existing timeout before setting a new one
@@ -446,6 +615,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
           isUserChangingCountry.current = false;
           timeoutRef.current = null;
         }, 1500);
+        return true;
       } else {
         // Reset flag even if fetch fails
         isUserChangingCountry.current = false;
@@ -455,6 +625,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         }
       }
     } catch (error) {
+      if (request !== countryChangeRequest.current) return false;
       // Reset flag on error
       isUserChangingCountry.current = false;
       if (timeoutRef.current) {
@@ -462,24 +633,16 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         timeoutRef.current = null;
       }
     }
+    showSnackbar(t("resource.common.error_message"), "error");
+    return false;
   };
 
   const handleCountrySearch = (event) => {
     setCountrySearchText(event);
   };
 
-  const getFilteredCountries = (selectedCountry) => {
-    if (!countrySearchText) {
-      return countryCurrencies?.map((country) => convertDropDownField(country)) || [];
-    }
-    return countryCurrencies?.filter(
-      (country) =>
-        country?.name
-          ?.toLowerCase()
-          ?.indexOf(countrySearchText?.toLowerCase()) !== -1 &&
-        country?.uid !== selectedCountry?.uid
-    );
-  };
+  const getFilteredCountries = () =>
+    getAddressCountryOptions(countryCurrencies, countrySearchText);
 
   useEffect(() => {
     if (address_id) {
@@ -502,26 +665,61 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
   }, [allAddresses, address_id]);
 
   useEffect(() => {
-    const { autoNaviagtedFromCart, addrId } = location?.state ?? {};
-    if (autoNaviagtedFromCart && addrId) {
-      setIsShipmentLoading(true);
-      fpi
-        .executeGQL(FETCH_SHIPMENTS, {
-          addressId: `${addrId.length ? addrId : selectedAddressId}`,
-          id: `${cart_id}`,
-          buyNow,
-        })
-        .then(() => {
-          setShowShipment(true);
-          navigate(location.pathname, { replace: true, state: null });
-        })
-        .finally(() => {
-          setIsShipmentLoading(false);
-        });
+    if (requireConfirmation || !ready) return;
+    if (!address_id || !cart_id) {
+      initializedAddressKey.current = null;
+      return;
     }
-  }, [location.state, navigate]);
+    if (!Array.isArray(allAddresses)) return;
+    const key = getInitializationKey(address_id);
+    if (initializedAddressKey.current === key) return;
+    initializedAddressKey.current = key;
+    const isCurrent = guardCheckoutRequest();
+    const paymentReturn = !!(
+      searchParams.get("payment_mode") ||
+      searchParams.get("aggregator_name") ||
+      searchParams.get("failed") ||
+      searchParams.get("error")
+    );
+    const alreadySelected = isCheckoutAddressConfirmed(fpi, location.state, {
+      cartId: cart_id,
+      addressId: address_id,
+      buyNow,
+    });
+    if (!alreadySelected && !paymentReturn) {
+      selectAddress(address_id);
+      return;
+    }
+    // Cart/address confirmation already selected the backend address. Only
+    // load its shipments; do not repeat SelectAddress or location updates.
+    if (!paymentReturn) setShowShipment(true);
+    onFailedGetCartShipmentDetails(address_id)
+      .then(() => {
+        if (initializedAddressKey.current !== key || !isCurrent()) return;
+        if (alreadySelected)
+          navigate(`${location.pathname}${location.search}`, {
+            replace: true,
+            state: null,
+          });
+      })
+      .catch(() => {
+        if (isCurrent())
+          showSnackbar(t("resource.common.error_message"), "error");
+      });
+  }, [
+    address_id,
+    cart_id,
+    buyNow,
+    requireConfirmation,
+    ready,
+    Array.isArray(allAddresses),
+    location.state,
+    location.search,
+    navigate,
+  ]);
 
   const resetAddressState = () => {
+    isCountryChangedInNewAddressModal.current = false;
     setOpenModal(false);
     setIssNewAddress(true);
     setAddressItem(false);
@@ -540,6 +738,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
   // Handle modal close - track user-initiated close to prevent auto-reopening
   const handleModalClose = () => {
     isUserClosingModal.current = true;
+    isCountryChangedInNewAddressModal.current = false;
     setOpenModal(false);
     setIssNewAddress(true);
     setAddressItem(false);
@@ -560,14 +759,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     // We only use the address's country for the form schema, not for the header
 
     // Extract country ISO code from address - handle both object and string formats
-    let addressCountryIso = item?.country_iso_code;
-    if (!addressCountryIso && item?.country) {
-      // If country is an object, extract iso2; if it's a string, use it directly
-      addressCountryIso =
-        typeof item.country === "object"
-          ? item.country?.iso2 || item.country.meta?.country_code
-          : item.country;
-    }
+    const addressCountryIso = getAddressCountryIso(item);
 
     // Check if we already have the correct country details loaded
     // Only reset and fetch if we're editing a different country or don't have country details yet
@@ -586,15 +778,17 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
           { skipStoreUpdate: true }
         ); // Don't update global store, only use for form schema
 
-        if (response?.data?.country) {
+        if (!response?.errors?.length && response?.data?.country?.iso2 === addressCountryIso) {
           setEditingAddressCountryDetails(response.data.country);
         } else {
-          // If fetch fails, fall back to header country details
-          setEditingAddressCountryDetails(null);
+          // Keep the form closed when its country schema cannot be loaded.
+          showSnackbar(t("resource.common.error_message"), "error");
+          return;
         }
       } catch (error) {
-        // If fetch fails, fall back to header country details
-        setEditingAddressCountryDetails(null);
+        // Keep the form closed when its country schema cannot be loaded.
+        showSnackbar(t("resource.common.error_message"), "error");
+        return;
       }
     } else if (
       addressCountryIso &&
@@ -614,8 +808,8 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     setAddressItem({
       ...item,
       phone: {
-        mobile: item?.phone,
-        countryCode: item?.country_code?.replace(/\+/g, ""),
+        mobile: item?.phone?.mobile || item?.phone,
+        countryCode: String(item?.phone?.countryCode || item?.country_phone_code || item?.country_code || findAddressCountry(countryCurrencies, addressCountryIso)?.phone_code || "").replace(/\+/g, ""),
         isValidNumber: true,
       },
     });
@@ -623,7 +817,59 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     setOpenModal(true);
   };
 
+  const continueAfterAddressSave = async (id, isCurrent) => {
+    try {
+      let addresses;
+      if (getDeliveryCustomerIdentity(fpi) !== "guest") {
+        // Refresh ownership once. selectAddress can reuse this verified result.
+        await loadCustomerDeliveryAddresses(fpi);
+      } else {
+        const response = await fpi.executeGQL(
+          ADDRESS_LIST,
+          {},
+          { skipStoreUpdate: true }
+        );
+        if (!isCurrent()) return;
+        if (
+          response?.errors?.length ||
+          !Array.isArray(response?.data?.addresses?.address)
+        )
+          throw new Error(t("resource.common.address.address_load_failure"));
+        addresses = response.data.addresses.address;
+        fpi.store?.dispatch?.({
+          type: "address/setAddresses",
+          payload: response.data.addresses,
+        });
+      }
+      if (!isCurrent()) return;
+      await selectAddress(id, addresses);
+    } catch (error) {
+      if (isCurrent())
+        showSnackbar(
+          error?.message || t("resource.common.address.address_load_failure"),
+          "error"
+        );
+    } finally {
+      if (isCurrent()) {
+        isSavingAddress.current = false;
+        setAddressLoader(false);
+      }
+    }
+  };
+
+  const completeAddressSave = (id, isCurrent) => {
+    setSelectedAddressId(String(id));
+    resetAddressState();
+    isUserClickingAddNewAddress.current = false;
+    // Close on mutation success. Selection and repricing continue behind the
+    // closed form, with auto-opening paused until that work has settled.
+    continueAfterAddressSave(id, isCurrent);
+  };
+
   const addAddress = (obj) => {
+    const isCurrent = guardCheckoutRequest();
+    if (!isCurrent()) return;
+    if (addressSaveRequest.current) return addressSaveRequest.current;
     if (
       obj?.geo_location?.latitude === "" &&
       obj?.geo_location?.longitude === ""
@@ -643,16 +889,16 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     // Remove any existing country_phone_code to prevent accumulation of plus signs
     delete obj.country_phone_code;
     // Clean countryCode by removing all plus signs, then add a single plus
-    const cleanCountryCode = obj.phone.countryCode?.replace(/\+/g, "") || "";
+    const cleanCountryCode = String(obj.phone?.countryCode || countryDetailsForSchema?.phone_code || "").replace(/\+/g, "");
     obj.country_phone_code = cleanCountryCode ? `+${cleanCountryCode}` : "";
-    obj.phone = obj.phone.mobile;
+    if (obj.phone && typeof obj.phone === "object") obj.phone = obj.phone.mobile;
+    obj.country_iso_code = countryDetailsForSchema?.iso2 || obj.country_iso_code;
+    isSavingAddress.current = true;
     setAddressLoader(true);
     const payload = {
-      address2Input: {
-        ...obj,
-      },
+      address2Input: getAddressInput(obj, { isNew: true }),
     };
-    return fpi
+    const request = fpi
       .executeGQL(
         `mutation AddAddress($address2Input: Address2Input) {
           addAddress(address2Input: $address2Input) {
@@ -664,11 +910,8 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         payload
       )
       .then((res) => {
-        setAddressLoader(false);
-        if (res?.data?.addAddress?.success) {
-          // Set flag to prevent useEffect from interfering while we're saving
-          isSavingAddress.current = true;
-          
+        if (!isCurrent()) return;
+        if (res?.data?.addAddress?.success && res.data.addAddress.id) {
           if (cart_items?.checkout_mode === "other") {
             setHideAddress(true);
           }
@@ -676,55 +919,12 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
             t("resource.common.address.address_addition_success"),
             "success"
           );
-          
-          // CRITICAL: Close modal and reset state BEFORE selectAddress is called
-          // Set isNewAddress to false FIRST to break the isAddingNewAddress calculation
-          // This ensures isAddingNewAddress = false when useEffect runs, preventing modal from staying open
-          setIssNewAddress(false);
-          setOpenModal(false);
-          setAddressItem(false);
-          setModalTitle("");
-          setEditingAddressCountryDetails(null);
-          // Reset the flag when modal closes
-          isUserChangingCountry.current = false;
-          // Clear any pending timeout
-          if (timeoutRef.current) {
-            clearTimeout(timeoutRef.current);
-            timeoutRef.current = null;
-          }
-          
-          // Call selectAddress after a brief delay to ensure state updates are processed
-          // Keep isSavingAddress true until well after address_id is set in URL
-          setTimeout(() => {
-            fpi
-              .executeGQL(CHECKOUT_LANDING, { includeBreakup: true, buyNow, id: cart_id })
-              .then((data) => {
-                selectAddress(
-                  res?.data?.addAddress?.id,
-                  data?.data?.addresses?.address
-                );
-                // Keep isSavingAddress true for longer to ensure:
-                // 1. selectAddress has updated the URL with address_id
-                // 2. The useEffect has run multiple times and seen isSavingAddress = true
-                // 3. All state updates have propagated
-                setTimeout(() => {
-                  isSavingAddress.current = false;
-                  // Reset isNewAddress back to true for future use
-                  setIssNewAddress(true);
-                }, 1000);
-              })
-              .catch(() => {
-                isSavingAddress.current = false;
-                setIssNewAddress(true);
-              });
-          }, 100);
-          
-          setAddressLoader(false);
+          completeAddressSave(res.data.addAddress.id, isCurrent);
           return { success: true };
         } else {
-          fpi.executeGQL(CHECKOUT_LANDING, { includeBreakup: true, buyNow, id: cart_id });
-          const fieldErrors = res?.errors?.[0]?.extensions?.details?.field_errors;
-          if (!fieldErrors || Object.keys(fieldErrors).length === 0) {
+          isSavingAddress.current = false;
+          const fieldErrors = getAddressFieldErrors(res?.errors);
+          if (Object.keys(fieldErrors).length === 0) {
             showSnackbar(
               res?.errors?.[0]?.message ??
                 t("resource.common.address.new_address_creation_failure"),
@@ -736,16 +936,27 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         }
       })
       .catch((err) => {
+        if (!isCurrent()) return;
+        isSavingAddress.current = false;
         setAddressLoader(false);
         showSnackbar(
           err?.message ?? t("resource.common.address.new_address_creation_failure"),
           "error"
         );
         return { success: false, errors: [{ message: err?.message }] };
+      })
+      .finally(() => {
+        if (addressSaveRequest.current === request)
+          addressSaveRequest.current = null;
       });
+    addressSaveRequest.current = request;
+    return request;
   };
 
   const updateAddress = (obj) => {
+    const isCurrent = guardCheckoutRequest();
+    if (!isCurrent()) return;
+    if (addressSaveRequest.current) return addressSaveRequest.current;
     if (
       obj?.geo_location?.latitude === "" &&
       obj?.geo_location?.longitude === ""
@@ -784,12 +995,12 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
 
     const payload = {
       id: selectedAddressId,
-      address2Input: {
-        ...add,
-      },
+      address2Input: getAddressInput(add),
     };
 
-    fpi
+    isSavingAddress.current = true;
+    setAddressLoader(true);
+    const request = fpi
       .executeGQL(
         `mutation UpdateAddress($address2Input: Address2Input, $id: String) {
         updateAddress(address2Input: $address2Input, id: $id) {
@@ -802,25 +1013,19 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         payload
       )
       .then((res) => {
-        if (res?.data?.updateAddress?.success) {
-          fpi
-            .executeGQL(CHECKOUT_LANDING, { includeBreakup: true, buyNow, id: cart_id })
-            .then((data) => {
-              selectAddress(
-                res?.data?.updateAddress?.id,
-                data?.data?.addresses?.address
-              );
-            });
+        if (!isCurrent()) return;
+        if (res?.data?.updateAddress?.success && res.data.updateAddress.id) {
           showSnackbar(
             t("resource.common.address.address_update_success"),
             "success"
           );
-          resetAddressState();
+          completeAddressSave(res.data.updateAddress.id, isCurrent);
           return { success: true };
         } else {
-          fpi.executeGQL(CHECKOUT_LANDING, { includeBreakup: true, buyNow, id: cart_id });
-          const fieldErrors = res?.errors?.[0]?.extensions?.details?.field_errors;
-          if (!fieldErrors || Object.keys(fieldErrors).length === 0) {
+          isSavingAddress.current = false;
+          setAddressLoader(false);
+          const fieldErrors = getAddressFieldErrors(res?.errors);
+          if (Object.keys(fieldErrors).length === 0) {
             showSnackbar(
               res?.errors?.[0]?.message ||
                 t("resource.common.address.address_update_failure"),
@@ -831,15 +1036,26 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         }
       })
       .catch((err) => {
+        if (!isCurrent()) return;
+        isSavingAddress.current = false;
+        setAddressLoader(false);
         showSnackbar(
           err?.message ?? t("resource.common.address.address_update_failure"),
           "error"
         );
         return { success: false, errors: [{ message: err?.message }] };
+      })
+      .finally(() => {
+        if (addressSaveRequest.current === request)
+          addressSaveRequest.current = null;
       });
+    addressSaveRequest.current = request;
+    return request;
   };
 
   const removeAddress = () => {
+    const isCurrent = guardCheckoutRequest();
+    if (!isCurrent()) return;
     const deletedAddressId = selectedAddressId;
 
     // Check if the address being deleted is a default address
@@ -867,6 +1083,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         { id: deletedAddressId }
       )
       .then((res) => {
+        if (!isCurrent()) return;
         const { is_deleted } = res?.data?.removeAddress ?? {};
 
         if (is_deleted) {
@@ -879,6 +1096,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
           fpi
             .executeGQL(CHECKOUT_LANDING, { includeBreakup: true, buyNow, id: cart_id })
             .then((data) => {
+              if (!isCurrent()) return;
               const updatedAddresses = data?.data?.addresses?.address || [];
               
               // Find default address first, if no default then find first address
@@ -903,6 +1121,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
                 fpi
                   .executeGQL(SELECT_ADDRESS, payload)
                   .then((res) => {
+                    if (!isCurrent()) return;
                     if (res?.data?.selectAddress?.is_valid) {
                       // Update selectedAddressId state
                       setSelectedAddressId(addressIdString);
@@ -916,7 +1135,9 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
                         // Error is non-critical, user can continue
                       }
                       // Update selected address in global store
-                      updatedSelectedAddress(addressToSelect).catch(() => {
+                      updatedSelectedAddress(addressToSelect, {
+                        canApply: isCurrent,
+                      }).catch(() => {
                         // Silently handle global store update errors
                         // Error is non-critical, address is still selected
                       });
@@ -940,6 +1161,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
               }
             })
             .catch(() => {
+              if (!isCurrent()) return;
               // If fetching addresses fails, just clear selection
               setSelectedAddressId("");
               try {
@@ -966,6 +1188,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         }
       })
       .catch(() => {
+        if (!isCurrent()) return;
         // Handle error gracefully
         showSnackbar(
           t("resource.common.address.address_deletion_failure"),
@@ -974,7 +1197,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
       });
   };
 
-  const updateQuery = (key, value) => {
+  const updateQuery = (key, value, options) => {
     const queryParamKey = key; // Replace with your desired query parameter key
     const queryParamValue = value; // Replace with your desired query parameter value
 
@@ -990,10 +1213,22 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     }
 
     const updatedSearch = searchParameter.toString();
-    navigate(`${location.pathname}?${updatedSearch}`);
+    if (updatedSearch === new URLSearchParams(location.search).toString())
+      return;
+    navigate(`${location.pathname}?${updatedSearch}`, options);
   };
 
-  const selectAddress = (id = "", addresses = null, shouldOpenShipment = true) => {
+  const selectAddress = async (
+    id = "",
+    addresses = null,
+    shouldOpenShipment = true
+  ) => {
+    const isActive = guardCheckoutRequest();
+    if (!isActive()) return;
+    const customerBefore = getDeliveryCustomerIdentity(fpi);
+    const selectionKey = requireConfirmation
+      ? getDeliverySelectionKey(readDeliveryAddress(fpi, selectedAddress))
+      : null;
     const addressList = addresses?.length > 0 ? addresses : allAddresses || [];
 
     // Ensure we extract ID string from id parameter (handle case where object might be passed)
@@ -1009,7 +1244,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
         : selectedAddressId?.id || "";
 
     const targetId = idString || currentSelectedId;
-    const findAddress = addressList?.find((item) => item?.id === targetId);
+    let findAddress = addressList?.find((item) => item?.id === targetId);
     const finalAddressId = idString || findAddress?.id || targetId;
 
     // Final validation: ensure finalAddressId is a string
@@ -1027,6 +1262,54 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
       return;
     }
 
+    if (
+      addressUpdatePending.current &&
+      pendingAddressId.current === addressIdString
+    )
+      return;
+    const revision = ++selectionRevision.current;
+    const isCurrent = () =>
+      isActive() && selectionRevision.current === revision;
+    const finishSelection = () => {
+      if (!isCurrent()) return;
+      addressUpdatePending.current = false;
+      pendingAddressId.current = null;
+      setIsShipmentLoading(false);
+    };
+    addressUpdatePending.current = true;
+    pendingAddressId.current = addressIdString;
+    setIsShipmentLoading(true);
+    if (customerBefore !== "guest") {
+      try {
+        const customerAddresses = await loadCustomerDeliveryAddresses(
+          fpi,
+          addresses ? {} : { addressId: addressIdString }
+        );
+        if (!isCurrent()) return;
+        if (!ownsDeliveryAddress(customerAddresses, addressIdString)) {
+          setIsCartValid(false);
+          finishSelection();
+          showSnackbar(
+            t("resource.common.address.choose_account_address"),
+            "error"
+          );
+          return;
+        }
+        findAddress = customerAddresses.find(
+          (address) => String(address?.id) === addressIdString
+        );
+      } catch {
+        if (isCurrent()) setIsCartValid(false);
+        finishSelection();
+        if (isCurrent())
+          showSnackbar(
+            t("resource.common.address.address_load_failure"),
+            "error"
+          );
+        return;
+      }
+    }
+
     const payload = {
       cartId: cart_id,
       buyNow,
@@ -1037,86 +1320,204 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
       },
     };
 
-    fpi.executeGQL(SELECT_ADDRESS, payload).then((res) => {
-      if (res?.data?.selectAddress?.is_valid) {
-        // Update selectedAddressId state to keep it in sync (ensure it's a string)
-        setSelectedAddressId(addressIdString);
-        setIsShipmentLoading(true);
-        updateQuery("address_id", addressIdString);
-        updatedSelectedAddress(findAddress).catch(() => {});
-        fpi
-          .executeGQL(FETCH_SHIPMENTS, {
+    return fpi
+      .executeGQL(SELECT_ADDRESS, payload)
+      .then(async (res) => {
+        if (!isCurrent()) return;
+        if (res?.data?.selectAddress?.is_valid) {
+          if (!requireConfirmation) {
+            // Match release: show Order Summary with its loader as soon as the
+            // address is validated, rather than waiting for every data request.
+            initializedAddressKey.current =
+              getInitializationKey(addressIdString);
+            setSelectedAddressId(addressIdString);
+            updateQuery("address_id", addressIdString, { replace: true });
+            if (shouldOpenShipment) {
+              setShowShipment(true);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
+          }
+          if (requireConfirmation) {
+            if (!findAddress)
+              throw new Error("Please choose a delivery address.");
+            if (
+              selectionKey !==
+              getDeliverySelectionKey(readDeliveryAddress(fpi, selectedAddress))
+            )
+              return;
+            const applied =
+              isDeliveryAddressLocationCurrent(
+                fpi,
+                findAddress,
+                countryDetails
+              ) ||
+              (await updatedSelectedAddress(findAddress, {
+                canApply: isCurrent,
+                checkPromise: false,
+                refreshPage: false,
+              }));
+            if (
+              !isCurrent() ||
+              !applied ||
+              String(readDeliveryAddress(fpi)?.id) !== addressIdString
+            )
+              return;
+            initializedAddressKey.current =
+              getInitializationKey(addressIdString);
+            setSelectedAddressId(addressIdString);
+            // Checkout owns the quote and shipment fetch after this navigation.
+            // Do not fetch the same cart here before mounting that controller.
+            updateQuery("address_id", addressIdString, {
+              state: getCheckoutAddressState(fpi, {
+                cartId: cart_id,
+                addressId: addressIdString,
+                buyNow,
+                confirmed: true,
+              }),
+            });
+            setAddressLoader(false);
+            setInvalidAddressError(null);
+            return;
+          }
+          if (
+            !requireConfirmation &&
+            !isDeliveryAddressLocationCurrent(fpi, findAddress, countryDetails)
+          )
+            await updatedSelectedAddress(findAddress, {
+              canApply: isCurrent,
+              checkPromise: false,
+              refreshPage: false,
+            }).catch(() => {});
+          if (!isCurrent()) return;
+          // Keep payment blocked until both the new quote and shipments are
+          // ready. Order Summary displays its loader while these requests run.
+          const cartRequest = fpi.executeGQL(CART_DETAILS, {
+            cartId: cart_id,
+            areaCode: findAddress?.area_code || findAddress?.pincode,
+            buyNow,
+            includeAllItems: true,
+            includeBreakup: true,
+            includeCodCharges: true,
+          });
+          // Both reads use the newly applied location and selected address.
+          // They need not wait for one another.
+          const shipmentRequest = fpi.executeGQL(FETCH_SHIPMENTS, {
             addressId: addressIdString,
             id: `${cart_id}`,
             buyNow,
-          })
-          .then((res) => {
-            if (!res?.data?.cartShipmentDetails?.is_valid) {
-              showSnackbar(res?.data?.cartShipmentDetails?.message);
-              setIsCartValid(false);
-            }
-          })
-          .finally(() => {
-            setIsShipmentLoading(false);
           });
-        // Only open shipment accordion if shouldOpenShipment is true
-        if (shouldOpenShipment) {
-          setShowShipment(true);
-        }
-        setAddressLoader(false);
-        setInvalidAddressError(null);
-        if (shouldOpenShipment) {
-          window.scrollTo({
-            top: 0,
-            behavior: "smooth",
-          });
-        }
-      } else {
-        const errorMessage =
-          translateDynamicLabel(res?.data?.selectAddress?.message, t) ||
-          res?.errors?.[0]?.message;
-
-        // Only set error if we have a valid, meaningful error message (not a generic JS error)
-        // Use utility function to validate error message
-        if (isValidErrorMessage(errorMessage)) {
-          setInvalidAddressError({
-            id: addressIdString,
-            message: errorMessage,
-          });
-        } else {
-          // Clear any existing error if we get a generic JS error or invalid message
+          const [refreshed, shipmentResponse] = await Promise.all([
+            cartRequest,
+            shipmentRequest,
+          ]);
+          if (!isCurrent()) return;
+          if (refreshed?.errors?.length || !refreshed?.data?.cart)
+            throw new Error(t("resource.common.error_message"));
+          onCartUpdated?.(refreshed.data.cart);
+          // Update selectedAddressId state to keep it in sync (ensure it's a string)
+          initializedAddressKey.current = getInitializationKey(addressIdString);
+          setSelectedAddressId(addressIdString);
+          const details = shipmentResponse?.data?.cartShipmentDetails;
+          setIsCartValid(!!details?.is_valid);
+          if (!details?.is_valid)
+            showSnackbar(
+              details?.message ||
+                shipmentResponse?.errors?.[0]?.message ||
+                t("resource.common.error_message"),
+              "error"
+            );
+          setAddressLoader(false);
           setInvalidAddressError(null);
+        } else {
+          setIsCartValid(false);
+          const errorMessage =
+            translateDynamicLabel(res?.data?.selectAddress?.message, t) ||
+            res?.errors?.[0]?.message;
+
+          // Only set error if we have a valid, meaningful error message (not a generic JS error)
+          // Use utility function to validate error message
+          if (isValidErrorMessage(errorMessage)) {
+            setInvalidAddressError({
+              id: addressIdString,
+              message: errorMessage,
+            });
+          } else {
+            // Clear any existing error if we get a generic JS error or invalid message
+            setInvalidAddressError(null);
+          }
         }
-      }
-    }).catch(() => {
-      // Don't set invalidAddressError for network/query errors
-      // Only set it for validation errors from the API
-      // Network errors should be handled by showing a snackbar or other UI feedback
-      setInvalidAddressError(null);
-    });
+      })
+      .catch((error) => {
+        if (!isCurrent()) return;
+        // Don't set invalidAddressError for network/query errors
+        // Only set it for validation errors from the API
+        // Network errors should be handled by showing a snackbar or other UI feedback
+        setInvalidAddressError(null);
+        showSnackbar(
+          error?.message ||
+            t("resource.common.address.address_selection_failure"),
+          "error"
+        );
+        setIsCartValid(false);
+        if (!requireConfirmation && shouldOpenShipment) setShowShipment(false);
+      })
+      .finally(finishSelection);
   };
 
-  const onFailedGetCartShipmentDetails = async () => {
+  const onFailedGetCartShipmentDetails = async (requestedAddressId) => {
+    const isCurrent = guardCheckoutRequest();
+    if (!isCurrent()) return;
     // Ensure selectedAddressId is a string before using it
-    const addressId =
-      typeof selectedAddressId === "string"
-        ? selectedAddressId
-        : selectedAddressId?.id || "";
+    let addressId =
+      typeof requestedAddressId === "string" && requestedAddressId
+        ? requestedAddressId
+        : "";
+    if (!addressId)
+      addressId =
+        typeof selectedAddressId === "string"
+          ? selectedAddressId
+          : selectedAddressId?.id || "";
 
     if (!addressId) {
       return;
     }
 
+    const requestKey = getInitializationKey(addressId);
+    const initialRequest = initialShipmentRequest?.current;
+    const reuseInitialRequest =
+      initialRequest?.identity === getDeliveryCustomerIdentity(fpi) &&
+      String(initialRequest?.cartId) === String(cart_id) &&
+      String(initialRequest?.addressId) === addressId &&
+      initialRequest?.buyNow === buyNow;
+    if (reuseInitialRequest) initialShipmentRequest.current = null;
+    setIsCartValid(false);
     setIsShipmentLoading(true);
-    await fpi
-      .executeGQL(FETCH_SHIPMENTS, {
-        addressId,
-        id: `${cart_id}`,
-        buyNow,
-      })
-      .finally(() => {
-        setIsShipmentLoading(false);
-      });
+    const request = reuseInitialRequest
+      ? initialRequest.promise
+      : fpi.executeGQL(FETCH_SHIPMENTS, {
+          addressId,
+          id: `${cart_id}`,
+          buyNow,
+        });
+    const response = await request.finally(() => {
+      if (isCurrent()) setIsShipmentLoading(false);
+    });
+    if (
+      !isCurrent() ||
+      (initializedAddressKey.current &&
+        initializedAddressKey.current !== requestKey)
+    )
+      return response;
+    const details = response?.data?.cartShipmentDetails;
+    setIsCartValid(!!details?.is_valid);
+    if (!details?.is_valid)
+      showSnackbar(
+        details?.message ||
+          response?.errors?.[0]?.message ||
+          t("resource.common.error_message"),
+        "error"
+      );
+    return response;
   };
 
   const removeQuery = (key) => {
@@ -1139,8 +1540,28 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
   function showAddNewAddressModal() {
     // Mark that this is a user-initiated action (button click)
     isUserClickingAddNewAddress.current = true;
+    isCountryChangedInNewAddressModal.current = false;
     setIssNewAddress(true);
-    setAddressItem(false);
+    const currentAddress = readDeliveryAddress(fpi, selectedAddress);
+    // After a storefront country change the delivery location still belongs
+    // to the previous country; its region fields and postcode must not seed
+    // the new country's form. Only typed contact details are kept.
+    const isOtherCountryLocation =
+      Boolean(currentAddress) &&
+      !isDeliveryLocationInCountry(
+        currentAddress,
+        countryDetails,
+        readLocationDetails(fpi, locationDetails)
+      );
+    setAddressItem(
+      isOtherCountryLocation
+        ? getDeliveryDraftContact(currentAddress)
+        : getNewAddressFormSeed(
+            currentAddress,
+            currentAddress || defaultAddressItem,
+            isCheckoutMap
+          )
+    );
     setModalTitle(t("resource.common.address.add_new_address"));
     // Clear editing country details so new address uses header country (countryDetails)
     setEditingAddressCountryDetails(null);
@@ -1156,8 +1577,8 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
       .executeGQL(LOCALITY, {
         locality: posttype,
         localityValue: `${postcode}`,
-        country: selectedCountry?.meta?.country_code || selectedCountry?.iso2,
-      })
+        country: countryDetailsForSchema?.iso2 || selectedCountry?.meta?.country_code || selectedCountry?.iso2,
+      }, { skipStoreUpdate: true })
       .then((res) => {
         const data = { showError: false, errorMsg: "" };
         const localityObj = res?.data?.locality || false;
@@ -1195,7 +1616,7 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
 
   return {
     allAddresses,
-    addressItem: addressItem || defaultAddressItem,
+    addressItem: seededAddressItem || defaultAddressItem,
     selectedAddressId,
     invalidAddressError,
     getDefaultAddress,
@@ -1231,7 +1652,10 @@ const useAddress = (setShowShipment, setShowPayment, fpi) => {
     formKey: countryDetailsForSchema?.iso2 || countryDetails?.iso2 || "default",
     onFailedGetCartShipmentDetails,
     isShipmentLoading,
+    isAddressSelecting: isShipmentLoading,
     isCartValid,
+    addressUpdatePending,
+    isAddressDeliverable,
   };
 };
 

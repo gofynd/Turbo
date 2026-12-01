@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { CUSTOM_FORM, SUBMIT_CUSTOM_FORM } from "../../queries/formItemQuery";
+import { useSnackbar } from "../../helper/hooks";
 
 export const useFormItem = ({ fpi }) => {
   const [formData, setFormData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const params = useParams();
   const [successMessage, setSuccessMessage] = useState("");
+  const { showSnackbar } = useSnackbar();
 
   const getCustomForm = () => {
     setIsLoading(true);
@@ -63,6 +65,12 @@ export const useFormItem = ({ fpi }) => {
 
     return fpi.executeGQL(SUBMIT_CUSTOM_FORM, payload).then((res) => {
       if (res?.errors) {
+        showSnackbar(
+          res.errors[0]?.message ||
+            res.errors[0]?.details?.message ||
+            "Something went wrong",
+          "error"
+        );
         throw res?.errors?.[0];
       }
       setSuccessMessage(res?.data?.submitCustomForm?.message || "");

@@ -10,6 +10,7 @@
  */
 
 import { LRUCache } from "./lru-cache.js";
+import { getRequestContextKey } from "./request-context";
 
 let cache = null; // Will be initialized with maxSize from config
 let currentCacheMemoryBytes = 0; // Track total cache memory usage
@@ -174,8 +175,22 @@ const DEFAULT_CONFIG = {
   maxCacheMemoryMB: 5, // Maximum cache memory in MB (default: 5 MB)
 };
 
+// Currency, country, language and delivery location travel in cookies, not in
+// variables. Without them in the key, a country switch returns the response
+// cached for the previous currency (and SWR's background refresh never reaches
+// listings that don't subscribe), so prices lag one switch behind.
 function getCacheKey(query, variables) {
-  return JSON.stringify({ query, variables });
+  return JSON.stringify({ query, variables, context: getRequestContextKey() });
+}
+
+/**
+ * GraphQL mutations change server state, so their responses must never be
+ * served from (or stored in) the cache.
+ */
+function isMutation(query) {
+  return (
+    typeof query === "string" && /^\s*(?:#[^\n]*\n\s*)*mutation\b/.test(query)
+  );
 }
 
 /**
@@ -225,6 +240,12 @@ function notifySubscribers(cacheKey, data) {
  * Wrap fpi.executeGQL with SWR-like behavior
  */
 export function wrapFpiWithSWR(fpi, config = {}) {
+  // Never cache on the server: the module-level cache would be shared across
+  // SSR requests (and shoppers), so one request could receive another's data.
+  if (typeof window === "undefined") {
+    return;
+  }
+
   const options = { ...DEFAULT_CONFIG, ...config };
 
   // Initialize LRU cache with maxSize from config (only once)
@@ -259,6 +280,25 @@ export function wrapFpiWithSWR(fpi, config = {}) {
   const originalExecuteGQL = fpi.executeGQL.bind(fpi);
 
   fpi.executeGQL = async (query, variables = {}, executeOptions = {}) => {
+    // Mutations and explicit skipCache calls always go to the network.
+    if (isMutation(query) || executeOptions?.skipCache) {
+      return originalExecuteGQL(query, variables, executeOptions);
+    }
+
+    // These operations depend on (or change) the shared location cookie, which
+    // is absent from the cache key. Replaying/deduplicating them can leave PDP
+    // fulfillment and promises attached to a previous city or map point.
+    // Saved addresses change with every add/edit/delete, and the list is read
+    // right after those mutations to verify ownership: a stale list rejects the
+    // address just saved ("choose or add a delivery address for your account").
+    if (
+      /\b(locality|deliveryPromise|productsPriceWithFulfillmentOption|addresses)\s*(?:\(|\{)/.test(
+        query
+      )
+    ) {
+      return originalExecuteGQL(query, variables, executeOptions);
+    }
+
     const cacheKey = getCacheKey(query, variables);
     const now = Date.now();
     const cached = cache.get(cacheKey); // LRU get() marks as recently used

@@ -146,7 +146,6 @@ function Refund({ fpi }) {
       );
 
       const resp = data?.getRefundBeneficiariesUsingOTPSession;
-      console.log(resp, "respresprespresp");
 
       const upiList = resp?.upi || [];
       const bankList = resp?.bank || [];
@@ -357,8 +356,6 @@ function Refund({ fpi }) {
       });
   }, [shipmentId, orderId]);
 
-  console.log(shipmentDetails, "shipmentDetails");
-
   useEffect(() => {
     if (refundOptions === undefined) return;
 
@@ -377,14 +374,8 @@ function Refund({ fpi }) {
     }
   };
 
-  console.log(hasShipmentError, "hasShipmentErrorhasShipmentError");
-  console.log(
-    shipmentDetails?.payment_info?.[0]?.payment_mode,
-    " shipmentDetails?.payment_info?.payment_mode"
-  );
   const paymentMode = shipmentDetails?.payment_info?.[0]?.payment_mode;
 
-  console.log(hasShipmentError, "hasShipmentError");
   const includesIgnoreCase = (str = "", keyword = "") =>
     str?.toLowerCase()?.includes(keyword?.toLowerCase());
 

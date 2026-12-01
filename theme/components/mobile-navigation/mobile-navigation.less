@@ -10,13 +10,12 @@
   background: var(--pageBackground, #fff);
   box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.08);
   padding: 16px 0px;
-  
 
   @media @mobile {
     display: block;
     display: flex;
-  align-items: center;
-  justify-content: center;
+    align-items: center;
+    justify-content: center;
   }
 
   &__icons {
@@ -28,10 +27,11 @@
   }
 
   &__icon {
+    --mobile-nav-item-gap: 4px;
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 4px;
+    gap: var(--mobile-nav-item-gap);
     flex: 1;
     min-width: 0;
     background: none;
@@ -53,6 +53,13 @@
     }
   }
 
+  &__customIcon {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    display: block;
+  }
+
   &__count {
     min-width: 16px;
     min-height: 16px;
@@ -67,11 +74,36 @@
     font-size: 10px;
     .flex-center();
     position: absolute;
-    top: 0;
-    inset-inline-end: 0;
+    top: var(--mobile-nav-item-gap);
+    inset-inline-end: var(--mobile-nav-item-gap);
     transform: translate(50%, -50%);
     [dir="rtl"] & {
       transform: translate(-50%, -50%);
+    }
+  }
+
+  &__iconActive {
+    --mobile-nav-highlight-padding: 8px;
+    color: var(--buttonPrimary, #261a1a);
+
+    .mobileFooter__iconWrapper {
+      isolation: isolate;
+      &::before {
+        content: "";
+        position: absolute;
+        // Equal padding around the square icons keeps every highlight circular.
+        // Count badges overlap the edge without affecting its size or position.
+        inset: calc(-1 * var(--mobile-nav-highlight-padding));
+        border-radius: 50%;
+        background: @HighlightColor;
+        z-index: -1;
+        pointer-events: none;
+      }
+
+      svg,
+      svg path {
+        fill: currentColor;
+      }
     }
   }
 }

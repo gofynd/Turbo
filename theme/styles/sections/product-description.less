@@ -421,7 +421,7 @@
       flex-basis: 40%;
     }
     @media @mobile {
-      flex-basis: 40%;
+      flex-basis: auto;
     }
 
     .sizeButton {
@@ -489,6 +489,10 @@
 
       .selected_size {
         background-color: @ThemeAccentL3;
+        // Inset ring keeps the selection visible when the accent tint matches
+        // the dropdown background (e.g. theme_accent #ffffff). box-shadow
+        // instead of border so list items don't shift.
+        box-shadow: inset 0 0 0 1px @ButtonPrimary;
       }
 
       .disabled_size {

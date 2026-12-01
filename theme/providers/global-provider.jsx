@@ -138,7 +138,14 @@ export function ThemeProvider({ children }) {
   usePrefetchProductsOnHover({ fpi, globalConfig });
 
   const [searchParams] = useSearchParams();
-  const buyNow = JSON.parse(searchParams?.get("buy_now") || "false");
+  const buyNow = (() => {
+    // A malformed ?buy_now= value must not crash the whole page render.
+    try {
+      return JSON.parse(searchParams?.get("buy_now") || "false");
+    } catch {
+      return false;
+    }
+  })();
 
   const TRANSPARENT_SECTION_NAMES_PROVIDER = useMemo(
     () =>
@@ -389,6 +396,7 @@ export function ThemeProvider({ children }) {
         fpi.setI18nDetails({
           countryCode: defaultCountry?.iso2 ?? '',
           currency: { code: defaultCurrency.code },
+          ...(defaultCountry?.name ? { countryName: defaultCountry.name } : {}),
         });
       } else if (fallbackCountryCode) {
         // Price factory disabled: use sellerDetails.country_code (fallback)

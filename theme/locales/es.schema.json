@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Altura máxima del logotipo del pie de página (móvil)",
         "footer_logo_max_height_desktop": "Altura máxima del logotipo del pie de página (escritorio)",
         "open_same_tab": "Abrir enlaces sociales en la misma pestaña",
-        "open_same_tab_info": "Verifique esto para abrir enlaces de redes sociales en la misma pestaña en lugar de una nueva"
+        "open_same_tab_info": "Verifique esto para abrir enlaces de redes sociales en la misma pestaña en lugar de una nueva",
+        "footer_nav_link_target": "Abrir enlaces de navegación del pie de página en",
+        "footer_nav_link_target_info": "Elige dónde se abren los enlaces del menú del pie de página. «Seguir la configuración de enlaces sociales» mantiene el comportamiento anterior: los enlaces del pie de página se abren en una pestaña nueva cuando «Abrir enlaces sociales en la misma pestaña» está marcado.",
+        "footer_nav_link_target_inherit": "Seguir la configuración de enlaces sociales",
+        "footer_nav_link_target_same_tab": "Misma pestaña",
+        "footer_nav_link_target_new_tab": "Nueva pestaña"
       },
       "cart_and_button_configuration": {
         "cart_options": "Opciones del carrito",

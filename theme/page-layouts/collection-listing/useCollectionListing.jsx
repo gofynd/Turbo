@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import useSortModal from "./useSortModal";
 import useFilterModal from "./useFilterModal";
@@ -12,6 +12,8 @@ import {
   getProductImgAspectRatio,
   getListingProductImageEffects,
   isRunningOnClient,
+  getAlgoliaLocationDetail,
+  getSelectedPincode,
 } from "../../helper/utils";
 import productPlaceholder from "../../assets/images/placeholder3x4.png";
 import useAddToCartModal from "../plp/useAddToCartModal";
@@ -23,6 +25,7 @@ import {
   useGlobalStore,
 } from "fdk-core/utils";
 import { prefetchCache } from "../../helper/prefetch-cache";
+import { withRequestContext } from "../../helper/request-context";
 import useListingScrollRestoration from "../plp/useListingScrollRestoration";
 
 const INFINITE_PAGE_SIZE = 12;
@@ -123,7 +126,10 @@ const useCollectionListing = ({ fpi, slug, props }) => {
     restoreState: COLLECTION_SCROLL_RESTORE_STATE,
   });
 
-  const CACHE_KEY = `collection-${slug}`;
+  // Same key shape as usePrefetchCollectionOnHover. Built at the moment of use
+  // so a prefetch made under a different currency/country/location (e.g.
+  // before a header country switch) is never reused.
+  const getPrefetchKey = () => withRequestContext(`collection-${slug}`);
   // Prefetch only ever stores unfiltered page-1 data. If the current URL
   // has any query params (filters, sort, page_no), the cached payload
   // does not match this request — bypass the cache so we don't render
@@ -136,7 +142,7 @@ const useCollectionListing = ({ fpi, slug, props }) => {
   const [_initialCache] = useState(() => {
     if (isCollectionsSsrFetched) return null;
     if (!isCacheUsable()) return null;
-    return prefetchCache.get(CACHE_KEY);
+    return prefetchCache.get(getPrefetchKey());
   });
 
   const [productList, setProductList] = useState(() => {
@@ -247,7 +253,18 @@ const useCollectionListing = ({ fpi, slug, props }) => {
     setIsResetFilterDisable(!resetableFilterKeys?.length);
   }, [location?.search, isClient]);
 
+  // Identifies which collection/filters/page-size the rendered grid belongs to.
+  // A refetch with the same key was triggered only by a LOCATION_DETAILS change
+  // (e.g. a pincode check in the quick-add modal, which re-runs the LOCALITY
+  // query and replaces the location object). The grid is still correct, so it
+  // should refresh in the background instead of flashing the full PLP shimmer.
+  const lastListingKeyRef = useRef(null);
+
   useEffect(() => {
+    const listingKey = `${slug}|${location?.search || ""}|${pageSize}`;
+    const isLocationOnlyRefetch = lastListingKeyRef.current === listingKey;
+    lastListingKeyRef.current = listingKey;
+
     // Skip API call if we're restoring from saved state
     if (isRestoringFromPDP.current) {
       isRestoringFromPDP.current = false;
@@ -272,12 +289,22 @@ const useCollectionListing = ({ fpi, slug, props }) => {
       // sort, or page_no). Prefetched data is unfiltered page 1; consuming
       // it for any other request would render the wrong products.
       const cacheUsable = isCacheUsable() && !pageSizeChanged;
+      // One key per run: get/getPending/delete and the pending callback below
+      // must all address the same entry.
+      const CACHE_KEY = getPrefetchKey();
       const cached = cacheUsable ? prefetchCache.get(CACHE_KEY) : null;
       const pending = cacheUsable ? prefetchCache.getPending(CACHE_KEY) : null;
 
       // If no immediate cache hit and we have stale data from a previous collection,
       // set loading so the section shows blank instead of wrong products.
-      if (!isCollectionsSsrFetched && !cached?.collectionItems && !pending) {
+      // Skipped for location-only refetches: the grid already shows this
+      // collection, so it updates in place when the response lands.
+      if (
+        !isCollectionsSsrFetched &&
+        !isLocationOnlyRefetch &&
+        !cached?.collectionItems &&
+        !pending
+      ) {
         setIsPageLoading(true);
       }
 
@@ -392,8 +419,9 @@ const useCollectionListing = ({ fpi, slug, props }) => {
 
       fetch(url, {
         headers: {
-          "x-location-detail": JSON.stringify({
-            country_iso_code: i18nDetails?.countryCode || "IN",
+          "x-location-detail": getAlgoliaLocationDetail({
+            countryCode: i18nDetails?.countryCode,
+            pincode: getSelectedPincode(fpi),
           }),
           "x-currency-code":
             i18nDetails?.currency?.code || defaultCurrency?.code,

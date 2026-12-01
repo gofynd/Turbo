@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "页脚徽标最大高度（移动端）",
         "footer_logo_max_height_desktop": "页脚徽标最大高度（桌面）",
         "open_same_tab": "在同一选项卡中打开社交链接",
-        "open_same_tab_info": "检查一下以在同一选项卡中打开社交媒体链接，而不是新选项卡"
+        "open_same_tab_info": "检查一下以在同一选项卡中打开社交媒体链接，而不是新选项卡",
+        "footer_nav_link_target": "页脚导航链接打开方式",
+        "footer_nav_link_target_info": "选择页脚菜单链接的打开位置。“跟随社交链接设置”保留之前的行为：勾选“在同一选项卡中打开社交链接”时，页脚链接在新标签页中打开。",
+        "footer_nav_link_target_inherit": "跟随社交链接设置",
+        "footer_nav_link_target_same_tab": "同一标签页",
+        "footer_nav_link_target_new_tab": "新标签页"
       },
       "cart_and_button_configuration": {
         "cart_options": "购物车选项",

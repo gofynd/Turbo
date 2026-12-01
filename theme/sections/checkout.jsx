@@ -4,8 +4,10 @@ import React, {
   useState,
   useMemo,
   useRef,
+  useContext,
+  createContext,
 } from "react";
-import { useSearchParams, useNavigate } from "react-router-dom";
+import { useSearchParams, useNavigate, useLocation } from "react-router-dom";
 import { useGlobalStore, useGlobalTranslation, useFPI } from "fdk-core/utils";
 import { BlockRenderer } from "fdk-core/components";
 
@@ -27,7 +29,7 @@ import {
   FETCH_SHIPMENTS,
   ORDER_BY_ID,
 } from "../queries/checkoutQuery";
-import { VALIDATE_COUPON } from "../queries/cartQuery";
+import { CART_DETAILS, VALIDATE_COUPON } from "../queries/cartQuery";
 import {
   useGoogleMapConfig,
   useDeliverPromise,
@@ -42,11 +44,19 @@ import Loader from "../components/loader/loader";
 import TrustBadges from "../components/trust-badges-block/trust-badges";
 import SplitPaymentSummary from "../components/split-payment-summary/split-payment-summary";
 import { shouldSkipDuplicatePaymentModeRoutesRequest } from "../helper/paymentModeRoutes";
+import { isCheckoutAddressConfirmed } from "../helper/checkout-address-state";
+import { startConfirmedCheckoutRequests } from "../helper/checkout-confirmation";
+import {
+  CheckoutAddressConfirmationContext,
+  CheckoutConfirmationSection,
+} from "../page-layouts/single-checkout/address/checkout-address-confirmation";
 import {
   currencyFormat,
   formatLocale,
   isRunningOnClient,
   roundToDecimals,
+  exceedsCartQuantity,
+  CART_CHECKOUT_MESSAGE,
 } from "../helper/utils";
 
 const SPLIT_PAYMENT_MODE = "SPLIT";
@@ -1140,7 +1150,22 @@ function getSplitResumeCheckoutSummary({
   };
 }
 
-export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
+const CheckoutBlocksContext = createContext(null);
+
+export function Component(props) {
+  const confirmation = useContext(CheckoutAddressConfirmationContext);
+  const checkout = useContext(CheckoutBlocksContext);
+  if (confirmation) return <CheckoutConfirmationSection {...props} />;
+  if (checkout) return checkout.renderBlocks(props);
+  return <CheckoutProvider {...props} />;
+}
+
+export function CheckoutProvider({
+  props = {},
+  globalConfig = {},
+  blocks = [],
+  children,
+}) {
   const fpi = useFPI();
   const { t } = useGlobalTranslation("translation");
   const { language, countryCode } = useGlobalStore(fpi.getters.i18N_DETAILS);
@@ -1168,11 +1193,41 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
     return total?.value ?? 0;
   }, [breakupValues]);
 
-  const [showShipment, setShowShipment] = useState(false);
+  const checkoutLocation = useLocation();
+  const initialParams = new URLSearchParams(checkoutLocation.search);
+  const confirmedAddress = isCheckoutAddressConfirmed(
+    fpi,
+    checkoutLocation.state,
+    {
+      cartId: initialParams.get("id"),
+      addressId: initialParams.get("address_id"),
+      buyNow: initialParams.get("buy_now") === "true",
+    }
+  );
+  const [showShipment, setShowShipment] = useState(confirmedAddress);
   const [showPayment, setShowPayment] = useState(false);
-  const [currentStepIdx, setCurrentStepIdx] = useState(0);
+  const [currentStepIdx, setCurrentStepIdx] = useState(
+    confirmedAddress ? 1 : 0
+  );
   const [isApiLoading, setIsApiLoading] = useState(true);
-  const { onPriceDetailsClick, cartData } = useCart(fpi);
+  const [checkoutLoadError, setCheckoutLoadError] = useState(false);
+  const [checkoutLoadAttempt, setCheckoutLoadAttempt] = useState(0);
+  // Payment-return loads (failed / cancelled payment redirects back to checkout)
+  // need payment options once shipments have loaded; see the effect after useAddress.
+  const [isPaymentReturnOptionsPending, setIsPaymentReturnOptionsPending] =
+    useState(false);
+  // Set when a payment-return load got no cart totals back (error or empty
+  // breakup): the price summary and payment section would otherwise stay empty.
+  const [
+    isPaymentReturnCartRecoveryPending,
+    setIsPaymentReturnCartRecoveryPending,
+  ] = useState(false);
+  // Identifies the latest recovery request so a superseded response (e.g. one
+  // still in flight when the shopper retries) cannot overwrite newer state.
+  const paymentReturnRecoveryRequestRef = useRef(0);
+  const initialShipmentRequest = useRef(null);
+  // The checkout controller owns the initial cart fetch on this page.
+  const { onPriceDetailsClick, cartData } = useCart(fpi, false);
   const steps = [
     { label: t("resource.checkout.address") },
     { label: t("resource.checkout.summary") },
@@ -1252,6 +1307,17 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
 
   const cartComment = useCartComment({ fpi, cartData: bagData });
   const { ...payment } = usePayment(fpi);
+  const { proceedToPay } = payment;
+  payment.proceedToPay = (...args) => {
+    if (
+      !isResumingSplitPayment &&
+      (address.addressUpdatePending?.current ||
+        isShipmentLoading ||
+        isCartValid === false)
+    )
+      return Promise.resolve(false);
+    return proceedToPay(...args);
+  };
   const { getTotalValue, isCreditNoteApplied, fetchCreditNoteBalance } =
     payment;
   const customValues = useGlobalStore(fpi.getters.CUSTOM_VALUE) || {};
@@ -1275,6 +1341,8 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
     useState(Boolean(isResumingSplitPayment));
   const [isPaymentOptionsRefreshing, setIsPaymentOptionsRefreshing] =
     useState(false);
+  const [arePaymentOptionsReady, setArePaymentOptionsReady] = useState(false);
+  const paymentOptionsRequestId = useRef(0);
   const [hasSplitPaymentOptionsError, setHasSplitPaymentOptionsError] =
     useState(false);
   const [isSplitCreditNoteOrderCreated, setIsSplitCreditNoteOrderCreated] =
@@ -1316,12 +1384,11 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
   const { order = {} } = app_features || {};
   const { user_id = "" } = useGlobalStore(fpi.getters.USER_DATA) || {};
 
-  const hasAddressFromQuery = useRef(false);
   const isHandlingBrowserBack = useRef(false);
   const currentStepIdxRef = useRef(0);
   const checkoutAmountRef = useRef(0);
   const previousStepIdx = useRef(0);
-  const pendingCurrentStepSync = useRef(null);
+  const pendingCurrentStepSync = useRef(confirmedAddress ? 1 : null);
   const lastCurrentStepIdx = useRef(currentStepIdx);
   const navigateRef = useRef(navigate);
   const lastProcessedMiniCartUpdateAt = useRef(null);
@@ -2332,6 +2399,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
   const paymentWithSplitHandlers = useMemo(
     () => ({
       ...payment,
+      arePaymentOptionsReady,
       hidePaymentContentOnError: hasSplitPaymentOptionsError,
       isLoading: isResumingSplitPayment ? false : payment?.isLoading,
       isPaymentDisabled: isSplitPaymentActionDisabled,
@@ -2818,6 +2886,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
       isResumingSplitPayment,
       hasSplitPaymentOptionsError,
       isPaymentOptionsRefreshing,
+      arePaymentOptionsReady,
       isSplitResumePaymentBootstrapping,
       isFreshSplitCodAvailable,
       isSplitCodPaymentActive,
@@ -3337,14 +3406,26 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
     displaySplit = false,
     options = {}
   ) {
-    let shouldResetLoading = false;
     const {
       allowResumePaymentOptionsFetch = false,
       keepSplitPaymentVisible = false,
       orderId = "",
       retryOnOrderIdError = true,
       suppressLoading = false,
+      forceRefresh = false,
     } = options;
+    // forceRefresh only bypasses the duplicate-request check below; it must not
+    // fetch payment options for a cart that is still loading or invalid.
+    if (
+      !isResumingSplitPayment &&
+      (address.addressUpdatePending?.current ||
+        isShipmentLoading ||
+        isCartValid === false)
+    ) {
+      return;
+    }
+    let shouldResetLoading = false;
+    let requestId;
     const retryPaymentOptionsWithFreshSplitOrder = async (
       paymentOptionsAmount
     ) => {
@@ -3438,10 +3519,18 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
 
       // setShowShipment(false);
       // showPaymentHandler(true);
+      const currentCart =
+        fpi.getters.CART_ITEMS?.(fpi.store?.getState?.()) || bagData;
+      const currentTotal = currentCart.breakup_values?.display?.find(
+        (item) => item.key === "total"
+      )?.value;
       const finalAmount =
         amount !== undefined && amount !== null
           ? amount
-          : totalPrice || checkoutAmountRef.current || checkoutAmount;
+          : (currentTotal ??
+            totalPrice ??
+            checkoutAmountRef.current ??
+            checkoutAmount);
       // Use cartData?.id as fallback when cart_id from URL is null
       const resolvedCartId = cart_id || cartData?.id;
       if (!resolvedCartId) {
@@ -3458,10 +3547,16 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
         ...(displaySplit && canUseSplitPayment ? { displaySplit: true } : {}),
         ...(orderId ? { orderId } : {}),
       };
-      if (shouldSkipDuplicatePaymentModeRoutesRequest(paymentPayload)) {
+      if (
+        !forceRefresh &&
+        shouldSkipDuplicatePaymentModeRoutesRequest(paymentPayload) &&
+        paymentOptionsRequestId.current > 0
+      ) {
         return;
       }
 
+      requestId = ++paymentOptionsRequestId.current;
+      setArePaymentOptionsReady(false);
       shouldResetLoading = !suppressLoading;
       if (!suppressLoading) {
         if (keepSplitPaymentVisible) {
@@ -3498,6 +3593,15 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
 
         setHasSplitPaymentOptionsError(true);
         payment?.setErrorMessage?.(resolvedPaymentOptionsErrorMessage);
+      }
+      if (requestId === paymentOptionsRequestId.current) {
+        setArePaymentOptionsReady(
+          !paymentOptionsErrorMessage &&
+            res?.data?.paymentModeRoutes?.success !== false &&
+            Array.isArray(
+              res?.data?.paymentModeRoutes?.payment_options?.payment_option
+            )
+        );
       }
     } catch (error) {
       console.error("Error fetching payment options:", error);
@@ -3584,6 +3688,22 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
       paymentMethodSplitPaymentConfig?.should_validate_split_coupon_first
     ),
     splitCouponValidationPayload,
+    // Order Summary reads SHIPMENTS, separately from the coupon/price cart store.
+    onCartUpdated: async (updatedCart) => {
+      if (!address_id) return;
+
+      const response = await fpi.executeGQL(FETCH_SHIPMENTS, {
+        addressId: address_id,
+        id: updatedCart?.id || cart_id || bagData?.id,
+        buyNow: isBuyNowCheckout,
+      });
+
+      if (response?.errors?.length || !response?.data?.cartShipmentDetails) {
+        throw new Error(
+          "Unable to refresh checkout shipments after coupon update"
+        );
+      }
+    },
   });
   const {
     availableCouponList,
@@ -3601,17 +3721,36 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
   };
 
   useEffect(() => {
+    let active = true;
     setIsApiLoading(true);
+    setCheckoutLoadError(false);
+    paymentReturnRecoveryRequestRef.current += 1;
     const urlCartId = searchParams.get("id");
     const payload = {
       buyNow: buy_now === "true",
       includeAllItems: true,
       includeBreakup: true,
+      includeCodCharges: true,
       id: urlCartId || undefined,
     };
     const fetchCheckoutData = async () => {
       try {
-        const res = await fpi.executeGQL(CHECKOUT_LANDING, payload);
+        let cartRequest;
+        if (confirmedAddress) {
+          const requests = startConfirmedCheckoutRequests(fpi, {
+            cartId: urlCartId,
+            addressId: searchParams.get("address_id"),
+            buyNow: buy_now === "true",
+          });
+          initialShipmentRequest.current = requests.shipmentRequest;
+          cartRequest = requests.cartRequest;
+        } else {
+          cartRequest = fpi.executeGQL(CHECKOUT_LANDING, payload);
+        }
+        const res = await cartRequest;
+        if (!active) return;
+        if (confirmedAddress && (res?.errors?.length || !res?.data?.cart))
+          throw new Error("Unable to refresh checkout totals.");
         const breakupValues = res?.data?.cart?.breakup_values?.display;
         const amount =
           breakupValues && breakupValues.length > 0
@@ -3637,24 +3776,44 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
           // If we're back on checkout (not order status), it likely means payment failed
           showPaymentHandler(true);
           showShipmentHandler(false);
-          // Fetch payment options to show payment methods and any errors
-          showPaymentOptions(amount);
+          // Fetch payment options to show payment methods and any errors.
+          // Shipments are still loading here, so a direct showPaymentOptions
+          // call would be dropped by its shipment guard; queue it instead.
+          setIsPaymentReturnOptionsPending(true);
         } else if (hasError && amount) {
           // If there's an error but no payment params, still open payment section
           showPaymentHandler(true);
           showShipmentHandler(false);
-          showPaymentOptions(amount);
+          setIsPaymentReturnOptionsPending(true);
+        } else if (
+          (hasPaymentParams || hasError) &&
+          !(breakupValues && breakupValues.length > 0)
+        ) {
+          // Returned from a failed/cancelled payment but the cart came back
+          // without totals: re-read it once before opening payment.
+          setIsPaymentReturnCartRecoveryPending(true);
         }
       } catch (err) {
+        if (active && confirmedAddress) setCheckoutLoadError(true);
+        else if (
+          active &&
+          !isResumingSplitPayment &&
+          (payment_mode || aggregator_name || error || transactionFailed)
+        ) {
+          setIsPaymentReturnCartRecoveryPending(true);
+        }
         console.error("checkout error", err);
       } finally {
-        setIsApiLoading(false);
+        if (active) setIsApiLoading(false);
       }
     };
 
     fetchCheckoutData();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fpi, buy_now]);
+  }, [fpi, buy_now, checkoutLoadAttempt]);
 
   useEffect(() => {
     if (user_id && checkoutAmount === 0) {
@@ -3815,10 +3974,107 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
   const { isShipmentLoading, isCartValid, ...address } = useAddress(
     showShipmentHandler,
     showPaymentHandler,
-    fpi
+    fpi,
+    {
+      ready: !isApiLoading && !checkoutLoadError,
+      initialShipmentRequest,
+      onCartUpdated: (cart) => {
+        const total = cart.breakup_values?.display?.find(
+          (item) => item.key === "total"
+        )?.value;
+        setLatestCheckoutAmount(total ?? cart.breakup_values?.raw?.total ?? 0);
+      },
+    }
   );
 
   const { onFailedGetCartShipmentDetails } = address;
+
+  // Payment-return recovery: the initial cart read returned no totals, so
+  // re-read the cart once (this repopulates the store / price summary), then
+  // open the payment step and queue the payment-options fetch.
+  //
+  // Neither route into this recovery (an empty breakup on a successful load,
+  // or a failed load without a confirmed address) shows an error of its own,
+  // so a failed recovery must raise the checkout load error. That shows the
+  // existing banner, whose Retry button re-runs the full checkout load,
+  // instead of leaving the price summary and payment section empty.
+  useEffect(() => {
+    if (!isPaymentReturnCartRecoveryPending || isApiLoading) {
+      return;
+    }
+
+    setIsPaymentReturnCartRecoveryPending(false);
+    paymentReturnRecoveryRequestRef.current += 1;
+    const request = paymentReturnRecoveryRequestRef.current;
+    const isCurrentRequest = () =>
+      request === paymentReturnRecoveryRequestRef.current;
+
+    fpi
+      .executeGQL(CART_DETAILS, {
+        cartId: searchParams.get("id") || undefined,
+        buyNow: isBuyNowCheckout,
+        includeAllItems: true,
+        includeBreakup: true,
+        includeCodCharges: true,
+      })
+      .then((res) => {
+        if (!isCurrentRequest()) return;
+
+        const cart = res?.data?.cart;
+        const total = cart?.breakup_values?.display?.find(
+          (item) => item?.key === "total"
+        )?.value;
+        // executeGQL resolves with `errors` rather than rejecting, so a failed
+        // request arrives here as a missing cart or missing total.
+        if (
+          res?.errors?.length ||
+          !cart ||
+          total === undefined ||
+          total === null
+        ) {
+          setCheckoutLoadError(true);
+          return;
+        }
+        // A zero total is valid data: the summary is populated and there is
+        // nothing left to pay, so stay on the normal checkout view.
+        if (!total) return;
+
+        setLatestCheckoutAmount(total);
+        showPaymentHandler(true);
+        showShipmentHandler(false);
+        setIsPaymentReturnOptionsPending(true);
+      })
+      .catch((recoveryError) => {
+        if (!isCurrentRequest()) return;
+        console.error("checkout payment-return recovery failed", recoveryError);
+        setCheckoutLoadError(true);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPaymentReturnCartRecoveryPending, isApiLoading]);
+
+  // Run the queued payment-return fetch as soon as the cart/shipment guard in
+  // showPaymentOptions would let it through. Without this, returning from a
+  // failed or cancelled payment (any mode) left the payment section empty.
+  useEffect(() => {
+    if (
+      !isPaymentReturnOptionsPending ||
+      isApiLoading ||
+      isShipmentLoading ||
+      isCartValid === false ||
+      address.addressUpdatePending?.current
+    ) {
+      return;
+    }
+
+    setIsPaymentReturnOptionsPending(false);
+    showPaymentOptions(checkoutAmountRef.current || undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isPaymentReturnOptionsPending,
+    isApiLoading,
+    isShipmentLoading,
+    isCartValid,
+  ]);
 
   useEffect(() => {
     const updateMeta = checkoutMiniCartCartUpdatedAt;
@@ -3862,66 +4118,6 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
     resetFreshSplitPaymentState,
     splitPay,
     splitPaymentState.selected,
-  ]);
-
-  useEffect(() => {
-    if (!address_id || hasAddressFromQuery.current) return;
-    const hasPaymentParams = payment_mode || aggregator_name;
-
-    if (hasPaymentParams) {
-      // When payment params are present, fetch shipments without opening shipment section
-      // This ensures shipments are loaded for order summary while keeping payment section open
-      hasAddressFromQuery.current = true;
-      const fetchShipmentsForPaymentFailure = async () => {
-        try {
-          const res = await fpi.executeGQL(FETCH_SHIPMENTS, {
-            addressId: address_id,
-            id: cart_id,
-            buyNow: buy_now === "true",
-          });
-        } catch (error) {
-          console.error("Error fetching shipments:", error);
-        }
-      };
-      fetchShipmentsForPaymentFailure();
-      return;
-    }
-
-    if (showShipment) {
-      // Check if shipments have actually loaded before marking as processed
-      // If shipments haven't loaded yet, we should still try to fetch them
-      const hasShipments =
-        shipments && Array.isArray(shipments) && shipments.length > 0;
-      if (hasShipments) {
-        hasAddressFromQuery.current = true;
-        return;
-      }
-      // Don't return - continue to call selectAddress to fetch shipments
-    }
-
-    if (!address?.selectAddress) {
-      return;
-    }
-
-    hasAddressFromQuery.current = true;
-    try {
-      // When payment params are present, don't open shipment accordion
-      address.selectAddress(address_id, null, !hasPaymentParams);
-    } catch (error) {
-      console.error("Error selecting address:", error);
-      hasAddressFromQuery.current = false;
-    }
-    // Removed 'shipments' from dependencies to prevent infinite loop
-    // When selectAddress is called, it fetches shipments, which would trigger this effect again
-  }, [
-    address_id,
-    showShipment,
-    address,
-    payment_mode,
-    aggregator_name,
-    cart_id,
-    buy_now,
-    fpi,
   ]);
 
   const addressId = useMemo(() => {
@@ -3970,6 +4166,13 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
   ]);
 
   const redirectPaymentOptions = () => {
+    if (
+      !isResumingSplitPayment &&
+      (address.addressUpdatePending?.current ||
+        isShipmentLoading ||
+        isCartValid === false)
+    )
+      return;
     setIsLoading(true);
     setShowShipment(false);
     showPaymentHandler(true);
@@ -3985,54 +4188,19 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
       // Use replace: true to avoid creating history entries
       // This prevents browser back from navigating through URL parameter changes
       setSearchParams(newParams, { replace: true });
-
-      // Reset the flag so that selectAddress can be called when address_id is set
-      // This ensures shipments are fetched when address is auto-selected
-      hasAddressFromQuery.current = false;
     }
   }, [addressId, searchParams, setSearchParams]);
 
-  // Ensure shipments are fetched when address_id exists but shipments haven't loaded
-  // This is a fallback to ensure shipments load even if the initial address selection didn't trigger
-  useEffect(() => {
-    // Skip if already processing or if first effect already handled it
-    if (hasAddressFromQuery.current) return;
-
-    const currentAddressId = searchParams.get("address_id");
-    const hasShipments =
-      shipments && Array.isArray(shipments) && shipments.length > 0;
-    const hasPaymentParams = payment_mode || aggregator_name;
-
-    // If we have an address_id but no shipments and address.selectAddress is available
-    // and we're not already loading, trigger shipment fetch
-    if (
-      currentAddressId &&
-      !hasShipments &&
-      !isShipmentLoading &&
-      address?.selectAddress
-    ) {
-      // Now try to fetch shipments
-      // When payment params are present, don't open shipment accordion
-      hasAddressFromQuery.current = true;
-      try {
-        address.selectAddress(currentAddressId, null, !hasPaymentParams);
-      } catch (error) {
-        console.error("Error calling selectAddress to fetch shipments:", error);
-        hasAddressFromQuery.current = false;
-      }
-    }
-    // Removed 'shipments' from dependencies to prevent infinite loop
-    // Only check shipments inside the effect, don't depend on it
-  }, [
-    address_id,
-    isShipmentLoading,
-    address,
-    searchParams,
-    payment_mode,
-    aggregator_name,
-  ]);
-
   const handlePlaceOrder = async () => {
+    if (
+      !isResumingSplitPayment &&
+      (address.addressUpdatePending?.current ||
+        isShipmentLoading ||
+        isCartValid === false)
+    )
+      return;
+    if (await payment?.recoverUnavailableStoreCredit?.()) return;
+
     setIsLoading(true);
     try {
       if (payment?.storeCreditApplied?.isFullyApplied) {
@@ -4106,7 +4274,14 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
 
   const loader = <Loader customClassName={styles.customizedLoader} />;
 
-  return (
+  if (!isResumingSplitPayment && exceedsCartQuantity(bagData)) {
+    return <div className={`${styles.mainContainer} fontBody`}>
+      <p role="alert">{CART_CHECKOUT_MESSAGE}</p>
+      <FyButton onClick={() => navigate("/cart/bag")}>Return to cart</FyButton>
+    </div>;
+  }
+
+  const renderBlocks = ({ blocks = [], globalConfig = {} }) => (
     <div className={`${styles.mainContainer} fontBody`}>
       {blocks?.map((block, index) => {
         const key = `${block.type}_${index}`;
@@ -4162,6 +4337,26 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
             if (isResumingSplitPayment) {
               return null;
             }
+            if (checkoutLoadError) {
+              return (
+                <div
+                  key={key}
+                  role="alert"
+                  className={styles.checkoutLoadErrorBanner}
+                >
+                  <p className={styles.checkoutLoadErrorMessage}>
+                    {t("resource.common.error_message")}
+                  </p>
+                  <button
+                    type="button"
+                    className={styles.checkoutLoadErrorRetry}
+                    onClick={() => setCheckoutLoadAttempt((value) => value + 1)}
+                  >
+                    {t("resource.common.retry", { defaultValue: "Retry" })}
+                  </button>
+                </div>
+              );
+            }
 
             return (
               <div
@@ -4181,7 +4376,10 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
                   setShowShipment={setShowShipmentWithSplitGuard}
                   setShowPayment={setShowPaymentWithSplitGuard}
                   buybox={buybox}
-                  payment={payment}
+                  payment={{
+                    ...payment,
+                    isPaymentLoading: isPaymentLoading || isShipmentLoading,
+                  }}
                   availableFOCount={fulfillment_option?.count || 1}
                   totalValue={currencyFormat(
                     totalPrice,
@@ -4209,6 +4407,7 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
               <CheckoutPayment
                 payment={paymentWithSplitHandlers}
                 showPayment={showPayment}
+                isShipmentLoading={isShipmentLoading}
                 loader={loader}
                 onPriceDetailsClick={onPriceDetailsClick}
                 breakUpValues={displayedBreakupValues}
@@ -4256,7 +4455,11 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
                   breakUpValues={displayedBreakupValues}
                   cartItemCount={displayedCartItemCount}
                   currencySymbol={currencySymbol}
-                  isLoading={isApiLoading || isSplitResumeOrderLoading}
+                  isLoading={
+                    isApiLoading ||
+                    isShipmentLoading ||
+                    isSplitResumeOrderLoading
+                  }
                   showItemsCount
                   showTotalDiscount={
                     !isResumingSplitPayment &&
@@ -4314,6 +4517,14 @@ export function Component({ props = {}, globalConfig = {}, blocks = [] }) {
         }
       })}
     </div>
+  );
+  const checkout = useMemo(() => ({ renderBlocks }), [renderBlocks]);
+  return children ? (
+    <CheckoutBlocksContext.Provider value={checkout}>
+      {children}
+    </CheckoutBlocksContext.Provider>
+  ) : (
+    renderBlocks({ blocks, globalConfig })
   );
 }
 

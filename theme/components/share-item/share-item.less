@@ -1,5 +1,19 @@
 @import "../../styles/main.less";
 
+@media @mobile {
+  [data-mobile-footer="true"] {
+    .share-popup-overlay,
+    .overlay-share {
+      height: auto;
+      bottom: var(--mobile-nav-height, 56px);
+    }
+
+    .share-popup {
+      bottom: var(--mobile-nav-height, 56px);
+    }
+  }
+}
+
 .share-popup-overlay {
   position: absolute;
   top: 65px;

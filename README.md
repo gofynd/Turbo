@@ -269,7 +269,7 @@ const copilotConfig = {
 
 1. Start your development server:
    ```bash
-   npm run dev
+   fdk theme serve
    ```
 
 2. Open your browser's developer console to see Copilot initialization logs:

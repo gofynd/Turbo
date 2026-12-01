@@ -42,6 +42,39 @@ export const getThemeGlobalConfig = (theme_config) => {
   return { props: {} };
 };
 
+// Editor previews can publish the active configuration before config.list is
+// refreshed. Explicit live values (including false) override the saved list.
+const runtimeGlobalConfigs = new WeakMap();
+export const getRuntimeGlobalConfig = (theme) => {
+  const config = theme?.config;
+  const mode = config?.list?.find((item) => item.name === config.current);
+  const current = config?.current_list || theme?.current_list;
+  const live =
+    current &&
+    (!current.name || !config?.current || current.name === config.current)
+      ? current.global_config?.custom?.props
+      : null;
+  const saved = mode?.global_config?.custom?.props;
+  if (!live || typeof live !== "object") return saved;
+  if (!saved || live === saved) return live;
+  const cached = runtimeGlobalConfigs.get(live);
+  const props = { ...saved, ...live };
+  // Some editor updates reuse the props object. Check its current values so
+  // that the first checkbox edit cannot reuse a cached disabled setting.
+  if (
+    cached &&
+    Object.keys(cached.props).length === Object.keys(props).length &&
+    Object.keys(props).every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(cached.props, key) &&
+        cached.props[key] === props[key]
+    )
+  )
+    return cached.props;
+  runtimeGlobalConfigs.set(live, { props });
+  return props;
+};
+
 // eslint-disable-next-line consistent-return
 export function getThemePageConfig(theme_config, current_page) {
   if (theme_config) {

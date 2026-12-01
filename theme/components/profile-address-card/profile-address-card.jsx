@@ -12,8 +12,15 @@ import DeleteIcon from "../../assets/images/delete.svg";
  * @param {boolean} isDefault - Whether this is the default address
  * @param {function} onEdit - Callback when edit is clicked
  * @param {function} onDelete - Callback when delete is clicked
+ * @param {boolean} isDeleting - Whether address deletion is in progress
  */
-function ProfileAddressCard({ address, isDefault, onEdit, onDelete }) {
+function ProfileAddressCard({
+  address,
+  isDefault,
+  onEdit,
+  onDelete,
+  isDeleting = false,
+}) {
   const getAddressTag = () => {
     const addressType = address?.address_type || address?.tag;
     if (!addressType) return null;
@@ -108,10 +115,11 @@ function ProfileAddressCard({ address, isDefault, onEdit, onDelete }) {
         <button
           className={styles.actionButton}
           onClick={handleDelete}
+          disabled={isDeleting}
           type="button"
           aria-label="Delete address"
         >
-          <DeleteIcon className={styles.actionIcon} />
+          <DeleteIcon className={`${styles.actionIcon} ${styles.deleteIcon}`} />
         </button>
       </div>
     </div>

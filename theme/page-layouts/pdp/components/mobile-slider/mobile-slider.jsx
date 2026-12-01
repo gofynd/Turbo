@@ -2,7 +2,10 @@ import React, { useState, createRef, useMemo } from "react";
 // import Slider from "react-slick";
 import FyImage from "@gofynd/theme-template/components/core/fy-image/fy-image";
 import "@gofynd/theme-template/components/core/fy-image/fy-image.css";
-import { getProductImgAspectRatio } from "../../../../helper/utils";
+import {
+  getProductImgAspectRatio,
+  isYouTubeUrl,
+} from "../../../../helper/utils";
 import Viewer3D from "../viewer-3d/viewer-3d";
 import styles from "./mobile-slider.less";
 import { useGlobalTranslation } from "fdk-core/utils";
@@ -148,7 +151,7 @@ function MobileSlider({
   }
 
   function getImageURL(src) {
-    return `http://img.youtube.com/vi/${src?.substr(
+    return `https://img.youtube.com/vi/${src?.substr(
       (src?.lastIndexOf("/") ?? "") + 1
     )}/0.jpg`;
   }
@@ -201,7 +204,7 @@ function MobileSlider({
                 )}
                 {media.type === "video" && (
                   <div className={styles.videoContainer}>
-                    {media?.url.includes("youtube") && (
+                    {isYouTubeUrl(media?.url) && (
                       <img
                         src={getImageURL(media.url)}
                         alt={media.alt}
@@ -209,7 +212,7 @@ function MobileSlider({
                       />
                     )}
                     <div className={styles.videoPlayerWrapper}>
-                      {!media?.url.includes("youtube") && (
+                      {!isYouTubeUrl(media?.url) && (
                         <div>
                           <video
                             ref={videoRef}

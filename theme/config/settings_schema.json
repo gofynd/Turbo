@@ -73,6 +73,14 @@
     },
     {
       "type": "checkbox",
+      "id": "sticky_mobile_header_search",
+      "default": false,
+      "category": "t:resource.common.header",
+      "label": "t:resource.settings_schema.header.sticky_mobile_header_search",
+      "info": "t:resource.settings_schema.header.sticky_mobile_header_search_info"
+    },
+    {
+      "type": "checkbox",
       "id": "show_secondary_header_on_checkout",
       "default": false,
       "category": "t:resource.common.header",
@@ -318,6 +326,28 @@
       "category": "t:resource.settings_schema.common.footer",
       "label": "t:resource.settings_schema.footer.open_same_tab",
       "info": "t:resource.settings_schema.footer.open_same_tab_info"
+    },
+    {
+      "type": "select",
+      "id": "footer_nav_link_target",
+      "default": "inherit",
+      "category": "t:resource.settings_schema.common.footer",
+      "label": "t:resource.settings_schema.footer.footer_nav_link_target",
+      "info": "t:resource.settings_schema.footer.footer_nav_link_target_info",
+      "options": [
+        {
+          "value": "inherit",
+          "text": "t:resource.settings_schema.footer.footer_nav_link_target_inherit"
+        },
+        {
+          "value": "same_tab",
+          "text": "t:resource.settings_schema.footer.footer_nav_link_target_same_tab"
+        },
+        {
+          "value": "new_tab",
+          "text": "t:resource.settings_schema.footer.footer_nav_link_target_new_tab"
+        }
+      ]
     },
     {
       "type": "text",
@@ -631,6 +661,14 @@
       "info": "t:resource.common.show_filter_toggle_button_info"
     },
     {
+      "type": "checkbox",
+      "id": "allow_bulk_cancellation",
+      "default": false,
+      "category": "t:resource.settings_schema.common.other_page_configuration",
+      "label": "Allow bulk cancellation",
+      "info": "Allow customers to select and cancel multiple eligible items together"
+    },
+    {
       "type": "text",
       "id": "loyalty_points_label",
       "category": "t:resource.settings_schema.common.other_page_configuration",
@@ -737,6 +775,22 @@
       "category": "Delivery Promise",
       "label": "Serviceability check in header",
       "info": "Allow users to enter location in header to check serviceability"
+    },
+    {
+      "type": "checkbox",
+      "id": "auto_detect_location",
+      "default": false,
+      "category": "Delivery Promise",
+      "label": "Auto-detect customer location",
+      "info": "When location permission is already granted, detect location and update it after moving 500 metres. Requires header serviceability and a Google Maps key. Saved and manually selected locations are preserved."
+    },
+    {
+      "type": "checkbox",
+      "id": "auto_request_location_permission",
+      "default": false,
+      "category": "Delivery Promise",
+      "label": "Request browser location permission on visit",
+      "info": "Requires Auto-detect customer location. When no delivery location is selected, automatically request browser permission if it has not been decided. Previously denied permissions must be enabled in browser settings."
     },
     {
       "type": "checkbox",
@@ -855,6 +909,94 @@
       "category": "t:resource.settings_schema.common.mobile_configuration",
       "label": "t:resource.settings_schema.mobile_configuration.show_mobile_icons",
       "info": "t:resource.settings_schema.mobile_configuration.show_mobile_icons_info"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_mobile_back_button",
+      "default": false,
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.show_mobile_back_button",
+      "info": "t:resource.settings_schema.mobile_configuration.show_mobile_back_button_info"
+    },
+    {
+      "type": "image_picker",
+      "id": "mobile_home_icon",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.home_icon",
+      "info": "t:resource.settings_schema.mobile_configuration.icon_info"
+    },
+    {
+      "type": "url",
+      "id": "mobile_home_route",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.home_route",
+      "info": "t:resource.settings_schema.mobile_configuration.route_info"
+    },
+    {
+      "type": "image_picker",
+      "id": "mobile_search_icon",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.search_icon",
+      "info": "t:resource.settings_schema.mobile_configuration.icon_info"
+    },
+    {
+      "type": "url",
+      "id": "mobile_search_route",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.search_route",
+      "info": "t:resource.settings_schema.mobile_configuration.route_info"
+    },
+    {
+      "type": "image_picker",
+      "id": "mobile_wishlist_icon",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.wishlist_icon",
+      "info": "t:resource.settings_schema.mobile_configuration.icon_info"
+    },
+    {
+      "type": "url",
+      "id": "mobile_wishlist_route",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.wishlist_route",
+      "info": "t:resource.settings_schema.mobile_configuration.route_info"
+    },
+    {
+      "type": "image_picker",
+      "id": "mobile_cart_icon",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.cart_icon",
+      "info": "t:resource.settings_schema.mobile_configuration.icon_info"
+    },
+    {
+      "type": "url",
+      "id": "mobile_cart_route",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.cart_route",
+      "info": "t:resource.settings_schema.mobile_configuration.route_info"
+    },
+    {
+      "type": "image_picker",
+      "id": "mobile_account_icon",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.account_icon",
+      "info": "t:resource.settings_schema.mobile_configuration.icon_info"
+    },
+    {
+      "type": "url",
+      "id": "mobile_account_route",
+      "default": "",
+      "category": "t:resource.settings_schema.common.mobile_configuration",
+      "label": "t:resource.settings_schema.mobile_configuration.account_route",
+      "info": "t:resource.settings_schema.mobile_configuration.route_info"
     }
   ]
 }

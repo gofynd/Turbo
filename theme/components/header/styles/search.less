@@ -521,7 +521,8 @@
     -webkit-overflow-scrolling: touch;
   }
   li {
-    display: flex;
+    flex: 0 0 auto;
+    width: auto;
     flex-wrap: nowrap;
     gap: 12px;
     list-style: none;
@@ -585,4 +586,44 @@
 /* Uses stable data attributes that never get renamed */
 :global(header[data-transparent-header="true"]) [data-role="search-overlay"] {
   background-color: transparent !important;
+}
+
+.search.stickyMobileSearch {
+  position: relative;
+  inset: auto;
+  padding: 0;
+  .search__wrapper {
+    padding: 0;
+    min-width: 0;
+  }
+  .search__input--text {
+    min-height: 44px;
+    font-size: 16px;
+    padding: 10px 112px 10px 44px;
+    border-radius: 12px;
+  }
+  .search__suggestions--products {
+    max-height: max(0px, calc(100dvh - var(--headerHeight, 160px) - 80px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+.stickySearchSubmit {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: @TextBody;
+  svg {
+    width: 20px;
+    height: 20px;
+    path {
+      fill: currentColor;
+    }
+  }
 }

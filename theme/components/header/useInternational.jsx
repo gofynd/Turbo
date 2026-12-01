@@ -165,6 +165,9 @@ const useInternational = ({ fpi }) => {
       },
       display_name: name,
       countryCode: iso,
+      // fdk-store copies countryName into the location's `country`; without
+      // it a country switch keeps the previous country's name there.
+      ...(name ? { countryName: name } : {}),
     };
     fpi.setI18nDetails(cookiesData);
   }

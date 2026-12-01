@@ -186,10 +186,23 @@
             "footer_image_desktop": "https://cdn.pixelbin.io/v2/plain-salad-939443/original/desktop-footer-image.jpg",
             "footer_image_mobile": "https://cdn.pixelbin.io/v2/plain-salad-939443/original/mobile-footer-image.jpg",
             "show_mobile_icons": false,
+            "show_mobile_back_button": false,
+            "sticky_mobile_header_search": false,
+            "mobile_home_icon": "",
+            "mobile_home_route": "",
+            "mobile_search_icon": "",
+            "mobile_search_route": "",
+            "mobile_wishlist_icon": "",
+            "mobile_wishlist_route": "",
+            "mobile_cart_icon": "",
+            "mobile_cart_route": "",
+            "mobile_account_icon": "",
+            "mobile_account_route": "",
             "storefront_copilot_actions": false,
             "filter_toggle_button": false,
             "enable_swr_caching": false,
-            "loyalty_points_label": "My Loyalty Points"
+            "loyalty_points_label": "My Loyalty Points",
+            "allow_bulk_cancellation": false
           }
         }
       },

@@ -23,6 +23,7 @@ const useCartCoupon = ({
   couponValidationPayload = null,
   shouldValidateSplitCouponFirst = false,
   splitCouponValidationPayload = null,
+  onCartUpdated,
 }) => {
   const { t } = useGlobalTranslation("translation");
   const coupons = useGlobalStore(fpi.getters.COUPONS);
@@ -155,7 +156,7 @@ const useCartCoupon = ({
         }, 2000);
       });
 
-    fpi
+    return fpi
       .executeGQL(APPLY_COUPON, payload)
       .then((response) => {
         const applyCoupon = response?.data?.applyCoupon;
@@ -188,16 +189,18 @@ const useCartCoupon = ({
         setError(null);
         setIsCouponListModalOpen(false);
         setIsCouponSuccessModalOpen(true);
+        options?.onSuccess?.(applyCoupon);
 
         // Wait for modal timeout to finish before calling cart API
         return waitForModalClose().then(() =>
           fetchCartDetails(fpi, { buyNow })
         );
       })
-      .then((data) => {
+      .then(async (data) => {
         if (currentStepIdx >= 1) {
           couponPaymentOptions(data);
         }
+        await onCartUpdated?.(data?.data?.cart);
         setIsLoading(false);
       })
       .catch((err) => {
@@ -211,7 +214,9 @@ const useCartCoupon = ({
         } else {
           setError({ message: errorMessage });
         }
+        options?.onError?.(errorMessage);
         setIsLoading(false);
+        return null;
       });
   };
 
@@ -232,8 +237,9 @@ const useCartCoupon = ({
         fpi.custom.setValue("isCouponApplied", isApplied);
         return fetchCartDetails(fpi, { buyNow });
       })
-      .then((data) => {
+      .then(async (data) => {
         const finalAmount = couponPaymentOptions(data);
+        await onCartUpdated?.(data?.data?.cart);
         showSnackbar(t("resource.cart.coupon_removed_successfully"), "success");
         return {
           amount: finalAmount,

@@ -9,7 +9,7 @@ import "@gofynd/theme-template/pages/order/order-tracking-details/order-tracking
 import { ADD_TO_CART, FULFILLMENT_OPTIONS } from "../queries/pdpQuery";
 import { fetchCartDetails } from "../page-layouts/cart/useCart";
 import { useSnackbar } from "../helper/hooks";
-import { translateDynamicLabel } from "../helper/utils";
+import { translateDynamicLabel, executeAddToCart } from "../helper/utils";
 
 export function Component({ fpi, globalConfig }) {
   const { t } = useGlobalTranslation("translation");
@@ -122,7 +122,7 @@ export function Component({ fpi, globalConfig }) {
         },
       };
 
-      const outRes = await fpi.executeGQL(ADD_TO_CART, payload);
+      const outRes = await executeAddToCart(fpi, ADD_TO_CART, payload);
 
       if (outRes?.data?.addItemsToCart?.success) {
         fetchCartDetails(fpi);

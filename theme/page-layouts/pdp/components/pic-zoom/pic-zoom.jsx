@@ -4,7 +4,10 @@ import Viewer3D from "../viewer-3d/viewer-3d";
 import FyImage from "@gofynd/theme-template/components/core/fy-image/fy-image";
 import "@gofynd/theme-template/components/core/fy-image/fy-image.css";
 import styles from "./pic-zoom.less";
-import { getProductImgAspectRatio } from "../../../../helper/utils";
+import {
+  getProductImgAspectRatio,
+  isYouTubeUrl,
+} from "../../../../helper/utils";
 import { useGlobalTranslation } from "fdk-core/utils";
 import ReplayIcon from "../../../../assets/images/replay.svg";
 import MuteIcon from "../../../../assets/images/mute.svg";
@@ -117,7 +120,7 @@ function PicZoom({
       )}
       {type === "video" && (
         <div className={styles.videoContainer}>
-          {!source?.includes("youtube") ? (
+          {!isYouTubeUrl(source) ? (
             <div className={styles.videoPlayerWrapper}>
               <video
                 id="html-video-player"
@@ -162,6 +165,9 @@ function PicZoom({
               className={styles.originalVideo}
               src={source}
               allowFullScreen
+              // The storefront sends `Referrer-Policy: no-referrer`; YouTube
+              // rejects embeds without a Referer (Error 153), so opt back in.
+              referrerPolicy="strict-origin-when-cross-origin"
               onLoad={iframeload}
               title={t("resource.common.social_accounts.youtube")}
             />

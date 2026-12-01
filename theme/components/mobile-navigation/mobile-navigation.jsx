@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useFPI } from "fdk-core/utils";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { FDKLink } from "fdk-core/components";
 import styles from "./mobile-navigation.less";
 import { useThemeConfig } from "../../helper/hooks";
 import useHeader from "../header/useHeader";
@@ -9,6 +10,58 @@ import SearchIcon from "../../assets/images/search-mobile-icon.svg";
 import CartIcon from "../../assets/images/single-row-cart-mobile-icon.svg";
 import HeartIcon from "../../assets/images/wishlist-mobile-icon.svg";
 import UserIcon from "../../assets/images/user-mobile-icon.svg";
+
+const normalizePath = (path) => path.replace(/\/+$/, "") || "/";
+const matchesSection = (path, section) =>
+  path === section || path.startsWith(`${section}/`);
+
+// Resolve configured links from the storefront root, independently of the
+// current page. Only local destinations can have a badge or active state.
+function resolveNavigation(destination, origin) {
+  try {
+    const url = new URL(destination, `${origin}/`);
+    if (url.origin !== origin || !["http:", "https:"].includes(url.protocol)) {
+      return { route: destination, path: null, search: "", badge: null };
+    }
+    const path = normalizePath(url.pathname);
+    let badge = null;
+    if (path === "/cart" || path === "/cart/bag") badge = "cart";
+    if (path === "/wishlist") badge = "wishlist";
+    return {
+      route: `${url.pathname}${url.search}${url.hash}`,
+      path,
+      search: url.search,
+      badge,
+    };
+  } catch {
+    return { route: destination, path: null, search: "", badge: null };
+  }
+}
+
+function isNavigationActive(destination, location, openSearch = false) {
+  const currentPath = normalizePath(location.pathname);
+  const currentQuery = new URLSearchParams(location.search);
+  if (openSearch) {
+    return matchesSection(currentPath, "/products") && currentQuery.has("q");
+  }
+  const { path, search } = destination;
+  if (!path) return false;
+  const queryMatches = [...new URLSearchParams(search)].every(([key, value]) =>
+    currentQuery.getAll(key).includes(value)
+  );
+  if (!queryMatches) return false;
+  if (path === "/") return currentPath === "/";
+  if (path === "/cart" || path === "/cart/bag") {
+    return matchesSection(currentPath, "/cart");
+  }
+  if (path === "/profile/profile-tabs") {
+    return (
+      matchesSection(currentPath, "/profile") ||
+      matchesSection(currentPath, "/auth")
+    );
+  }
+  return matchesSection(currentPath, path);
+}
 
 const STICKY_BOTTOM_OFFSET_STYLES = `
   [data-mobile-footer="true"] [class*="stickyFooter"],
@@ -50,13 +103,76 @@ const STICKY_BOTTOM_OFFSET_STYLES = `
   
 `;
 
-const MOBILE_NAVIGATION_ICONS = [
-  { id: "home", label: "Home", Icon: HomeIcon },
-  { id: "search", label: "Search", Icon: SearchIcon },
-  { id: "wishlist", label: "Wishlist", Icon: HeartIcon },
-  { id: "cart", label: "Cart", Icon: CartIcon },
-  { id: "account", label: "Account", Icon: UserIcon },
+const navigationRoutes = [
+  {
+    value: "/",
+    text: "Home",
+  },
+  {
+    value: "__search__",
+    text: "Search",
+  },
+  {
+    value: "/products",
+    text: "All products",
+  },
+  {
+    value: "/categories",
+    text: "Categories",
+  },
+  {
+    value: "/brands",
+    text: "Brands",
+  },
+  {
+    value: "/collections",
+    text: "Collections",
+  },
+  {
+    value: "/wishlist",
+    text: "Wishlist",
+  },
+  {
+    value: "/cart/bag",
+    text: "Cart",
+  },
+  {
+    value: "/profile/profile-tabs",
+    text: "Account",
+  },
 ];
+
+const MOBILE_NAVIGATION_ICONS = [
+  { id: "home", defaultRoute: "/", label: "Home", Icon: HomeIcon },
+  { id: "search", defaultRoute: "", label: "Search", Icon: SearchIcon },
+  {
+    id: "wishlist",
+    defaultRoute: "/wishlist",
+    label: "Wishlist",
+    Icon: HeartIcon,
+  },
+  { id: "cart", defaultRoute: "/cart/bag", label: "Cart", Icon: CartIcon },
+  {
+    id: "account",
+    defaultRoute: "/profile/profile-tabs",
+    label: "Account",
+    Icon: UserIcon,
+  },
+];
+
+function NavigationIcon({ src, Icon }) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  return src && src !== failedSrc ? (
+    <img
+      className={styles.mobileFooter__customIcon}
+      src={src}
+      alt=""
+      onError={() => setFailedSrc(src)}
+    />
+  ) : (
+    <Icon />
+  );
+}
 
 function MobileFooter({ fpi: fpiProp }) {
   const fpiFromContext = useFPI();
@@ -64,7 +180,7 @@ function MobileFooter({ fpi: fpiProp }) {
   const { globalConfig } = useThemeConfig({ fpi });
   const { cartItemCount, wishlistCount, loggedIn } = useHeader(fpi);
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [isMobile, setIsMobile] = useState(false);
   const searchFocusTimer = useRef(null);
   // A permanent hidden input that's always part of the React tree (so iOS
@@ -104,20 +220,28 @@ function MobileFooter({ fpi: fpiProp }) {
     return null;
   }
 
-  const getRouteForIcon = (id) => {
-    switch (id) {
-      case "home":
-        return "/";
-      case "cart":
-        return "/cart/bag";
-      case "wishlist":
-        return "/wishlist";
-      case "account":
-        return "/profile/profile-tabs";
-      default:
-        return "/";
-    }
-  };
+  const navigationItems = MOBILE_NAVIGATION_ICONS.map((item) => {
+    const configuredRoute = globalConfig?.[`mobile_${item.id}_route`];
+    const customRoute =
+      typeof configuredRoute === "string" ? configuredRoute.trim() : "";
+    const destination = customRoute || item.defaultRoute;
+    const openSearch =
+      destination === "__search__" || (item.id === "search" && !customRoute);
+    const resolved = resolveNavigation(destination, window.location.origin);
+    const selected = navigationRoutes.find(
+      (option) => option.value === resolved.path
+    );
+    return {
+      ...item,
+      route: openSearch ? "" : resolved.route,
+      badge: openSearch ? null : resolved.badge,
+      isActive: isNavigationActive(resolved, { pathname, search }, openSearch),
+      openSearch,
+      iconUrl: globalConfig?.[`mobile_${item.id}_icon`],
+      label:
+        selected?.text || (customRoute ? `Open ${customRoute}` : item.label),
+    };
+  });
 
   // Cancel any pending focus-transfer from a previous search tap. Blur the
   // primer first so iOS doesn't carry a "pending focus" state into the next
@@ -153,10 +277,10 @@ function MobileFooter({ fpi: fpiProp }) {
     return candidates[0] || null;
   };
 
-  const handleIconClick = (id) => {
+  const handleIconClick = ({ openSearch }) => {
     cancelPendingSearchFocus();
 
-    if (id === "search") {
+    if (openSearch) {
       // iOS Safari only opens the on-screen keyboard if focus() is called
       // synchronously inside a user gesture, on an element the browser
       // considers visible (opacity > 0, dimensions > 0, in layout, not
@@ -177,7 +301,9 @@ function MobileFooter({ fpi: fpiProp }) {
         // can be silently dropped on some iOS versions.
         // eslint-disable-next-line no-unused-expressions
         primer.offsetHeight;
-        primer.focus();
+        primer.focus({
+          preventScroll: !!globalConfig?.sticky_mobile_header_search,
+        });
       }
 
       if (fpi?.custom?.setValue) {
@@ -190,7 +316,10 @@ function MobileFooter({ fpi: fpiProp }) {
       const timerId = setTimeout(() => {
         const realInput = findVisibleSearchInput();
         if (realInput) {
-          realInput.focus();
+          // Revealing the header search must not scroll the page and hide it again.
+          realInput.focus({
+            preventScroll: !!globalConfig?.sticky_mobile_header_search,
+          });
           // Place caret at end of any existing value
           if (typeof realInput.setSelectionRange === "function") {
             const len = (realInput.value || "").length;
@@ -219,9 +348,19 @@ function MobileFooter({ fpi: fpiProp }) {
     ) {
       document.activeElement.blur();
     }
+  };
 
-    const to = getRouteForIcon(id);
-    if (to) navigate(to);
+  const handleMobileNavigation = (event) => {
+    // Let map popups close through their own handlers before links or Search
+    // run. A mandatory location prompt can reject closing and navigation.
+    const canNavigate = window.dispatchEvent(
+      new CustomEvent("fynd:mobile-navigation", { cancelable: true })
+    );
+    if (!canNavigate) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    return canNavigate;
   };
 
   return (
@@ -253,41 +392,61 @@ function MobileFooter({ fpi: fpiProp }) {
           zIndex: 2147483647,
         }}
       />
-      <div className={styles.mobileFooter}>
-        {MOBILE_NAVIGATION_ICONS.map(({ id, label, Icon }) => {
-          const showCartCount = id === "cart" && cartItemCount > 0;
+      <div
+        className={styles.mobileFooter}
+        onClickCapture={handleMobileNavigation}
+      >
+        {navigationItems.map((item) => {
+          const {
+            id,
+            label,
+            Icon,
+            iconUrl,
+            route,
+            openSearch,
+            badge,
+            isActive,
+          } = item;
+          const ItemLink = openSearch ? "div" : FDKLink;
+          const showCartCount = badge === "cart" && cartItemCount > 0;
           const showWishlistCount =
-            id === "wishlist" && wishlistCount > 0 && loggedIn;
+            badge === "wishlist" && wishlistCount > 0 && loggedIn;
           const showCount = showCartCount || showWishlistCount;
-          const count =
-            id === "cart"
-              ? cartItemCount
-              : id === "wishlist"
-                ? wishlistCount
-                : 0;
+          const count = showCartCount
+            ? cartItemCount
+            : showWishlistCount
+              ? wishlistCount
+              : 0;
 
           return (
-            <div
+            <ItemLink
               key={id}
-              className={styles.mobileFooter__icon}
+              {...(!openSearch ? { to: route, target: "_self" } : {})}
+              className={`${styles.mobileFooter__icon} ${isActive ? styles.mobileFooter__iconActive : ""}`}
+              aria-current={isActive ? "page" : undefined}
               aria-label={`${label}${showCount ? ` (${count} items)` : ""}`}
-              role="button"
+              role={openSearch ? "button" : undefined}
               tabIndex={0}
-              onClick={() => handleIconClick(id)}
+              onClick={() => handleIconClick(item)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
+                if (openSearch && (e.key === "Enter" || e.key === " ")) {
                   e.preventDefault();
-                  handleIconClick(id);
+                  if (handleMobileNavigation(e)) handleIconClick(item);
                 }
               }}
             >
               <span className={styles.mobileFooter__iconWrapper}>
-                <Icon />
+                <NavigationIcon src={iconUrl} Icon={Icon} />
                 {showCount && (
-                  <span className={styles.mobileFooter__count}>{count}</span>
+                  <span
+                    className={styles.mobileFooter__count}
+                    aria-hidden="true"
+                  >
+                    {count}
+                  </span>
                 )}
               </span>
-            </div>
+            </ItemLink>
           );
         })}
       </div>

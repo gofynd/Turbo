@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Altura máxima do logotipo do rodapé (celular)",
         "footer_logo_max_height_desktop": "Altura máxima do logotipo do rodapé (desktop)",
         "open_same_tab": "Links sociais abertos na mesma guia",
-        "open_same_tab_info": "Verifique isso para abrir links de mídia social na mesma guia em vez de um novo"
+        "open_same_tab_info": "Verifique isso para abrir links de mídia social na mesma guia em vez de um novo",
+        "footer_nav_link_target": "Abrir links de navegação do rodapé em",
+        "footer_nav_link_target_info": "Escolha onde os links do menu do rodapé são abertos. \"Seguir a configuração de links sociais\" mantém o comportamento anterior: os links do rodapé abrem em uma nova guia quando \"Links sociais abertos na mesma guia\" está marcado.",
+        "footer_nav_link_target_inherit": "Seguir a configuração de links sociais",
+        "footer_nav_link_target_same_tab": "Mesma guia",
+        "footer_nav_link_target_new_tab": "Nova guia"
       },
       "cart_and_button_configuration": {
         "cart_options": "Opções de carrinho",

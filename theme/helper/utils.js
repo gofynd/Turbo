@@ -1,3 +1,4 @@
+import { CART_DETAILS } from "../queries/cartQuery";
 import Pixelbin, { transformations } from "@pixelbin/core";
 import {
   DEFAULT_CURRENCY_LOCALE,
@@ -138,6 +139,87 @@ export const numberWithCommas = (number = 0, locale = "en-IN") => {
     return num.toLocaleString("en-US");
   }
 };
+// Pincode the shopper has selected, read from the store at call time so it
+// works in serverFetch and in memoised callbacks without going stale.
+export const getSelectedPincode = (fpi) => {
+  const state = fpi?.store?.getState?.();
+  if (!state) return "";
+  const pincodeDetails = fpi?.getters?.PINCODE_DETAILS?.(state);
+  const locationDetails = fpi?.getters?.LOCATION_DETAILS?.(state);
+  return String(
+    pincodeDetails?.localityValue || locationDetails?.pincode || ""
+  ).trim();
+};
+
+// Fields that genuinely identify where the shopper wants delivery. The
+// location object is hydrated from the `app_location_details` cookie, so it can
+// carry arbitrary metadata (ids, flags such as `is_default: false`, timestamps)
+// that must not be mistaken for a chosen delivery point.
+const DELIVERY_LOCALITY_FIELDS = [
+  "pincode",
+  "area_code",
+  "area_code_slug",
+  "sector",
+  "area",
+  "locality",
+  "landmark",
+  "city",
+  "state",
+  "state_code",
+  "address",
+];
+
+const hasLocalityValue = (value) =>
+  value !== null && value !== undefined && String(value).trim() !== "";
+
+// A usable coordinate pair. Coordinates only mean anything together, and (0, 0)
+// is the placeholder the map selection flow already rejects, so it is rejected
+// here too rather than counting as a delivery point.
+const hasUsableCoordinates = (source) => {
+  if (!source || typeof source !== "object") return false;
+  const latitude = Number(source.latitude ?? source.lat);
+  const longitude = Number(source.longitude ?? source.lng);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return false;
+  if (latitude === 0 && longitude === 0) return false;
+  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+};
+
+// Addresses saved before the canonical `geo_location` existed may carry only
+// the legacy GeoJSON point, whose coordinates are [longitude, latitude] — the
+// reverse of every other coordinate shape here.
+const hasUsableGeoJsonPoint = (point) => {
+  if (point?.type !== "Point" || !Array.isArray(point.coordinates))
+    return false;
+  const [longitude, latitude] = point.coordinates.slice(0, 2).map(Number);
+  return hasUsableCoordinates({ latitude, longitude });
+};
+
+// True when the shopper has given a delivery location (a pincode, a locality
+// field, or a usable coordinate pair), not just the country.
+export const hasDeliveryLocation = (locationDetails, pincode = "") => {
+  if (String(pincode ?? "").trim()) return true;
+  if (!locationDetails || typeof locationDetails !== "object") return false;
+  if (
+    DELIVERY_LOCALITY_FIELDS.some((field) =>
+      hasLocalityValue(locationDetails[field])
+    )
+  ) {
+    return true;
+  }
+  return (
+    hasUsableCoordinates(locationDetails) ||
+    hasUsableCoordinates(locationDetails.geo_location) ||
+    hasUsableGeoJsonPoint(locationDetails.google_map_point)
+  );
+};
+
+// Value for the `x-location-detail` header sent to the Algolia search extension.
+export const getAlgoliaLocationDetail = ({ countryCode, pincode } = {}) =>
+  JSON.stringify({
+    country_iso_code: countryCode || "IN",
+    ...(pincode ? { pincode } : {}),
+  });
+
 export function isRunningOnClient() {
   if (typeof window !== "undefined") {
     return globalThis === window;
@@ -1669,3 +1751,113 @@ export const getHeadingTypographyStyles = (config = {}) => {
     }),
   };
 };
+
+// Cart quantity validation is shared by cart mutations and checkout entry points.
+export const MAX_CART_QUANTITY = 120;
+export const CART_QUANTITY_MESSAGE =
+  "You can add a maximum of 120 items to your cart.";
+export const CART_CHECKOUT_MESSAGE =
+  "You can checkout with a maximum of 120 items. Please reduce your cart quantity to continue.";
+
+export function getCartQuantity(cart) {
+  return (cart?.items || []).reduce(
+    (total, item) => total + (Number(item.quantity) || 0),
+    0,
+  );
+}
+
+export function exceedsCartQuantity(cart) {
+  return getCartQuantity(cart) > MAX_CART_QUANTITY;
+}
+
+export function rejectsQuantityUpdate(cart, oldQuantity, nextQuantity) {
+  return (
+    Number(nextQuantity) > Number(oldQuantity) &&
+    getCartQuantity(cart) - Number(oldQuantity) + Number(nextQuantity) >
+      MAX_CART_QUANTITY
+  );
+}
+
+const pendingCartQuantityChanges = new WeakSet();
+export async function readCurrentCart(fpi, { buyNow = false, cartId } = {}) {
+  const result = await fpi.executeGQL(
+    CART_DETAILS,
+    {
+      buyNow,
+      cartId,
+      includeAllItems: true,
+      includeBreakup: true,
+    },
+    { skipStoreUpdate: true, skipCache: true },
+  );
+  if (result?.errors?.length || !Array.isArray(result?.data?.cart?.items)) {
+    throw new Error("Unable to validate your cart. Please try again.");
+  }
+  return result.data.cart;
+}
+
+// Prevent overlapping quantity edits before React has updated the disabled controls.
+export async function withCartQuantityLock(fpi, action) {
+  if (pendingCartQuantityChanges.has(fpi))
+    throw new Error("Please wait for your cart to finish updating.");
+  pendingCartQuantityChanges.add(fpi);
+  try {
+    fpi.custom.setValue("cartQuantityValidationPending", true);
+    return await action();
+  } finally {
+    pendingCartQuantityChanges.delete(fpi);
+    fpi.custom.setValue("cartQuantityValidationPending", false);
+  }
+}
+
+export async function validateCheckoutQuantity(fpi, options) {
+  if (pendingCartQuantityChanges.has(fpi)) return "Please wait for your cart to finish updating.";
+  try {
+    const cart = await readCurrentCart(fpi, options);
+    if (pendingCartQuantityChanges.has(fpi))
+      return "Please wait for your cart to finish updating.";
+    return exceedsCartQuantity(cart) ? CART_CHECKOUT_MESSAGE : "";
+  } catch (error) {
+    return error.message;
+  }
+}
+
+// Keep the existing add-to-cart response shape so callers use their existing toast handling.
+export async function executeAddToCart(fpi, query, payload) {
+  try {
+    return await withCartQuantityLock(fpi, async () => {
+      const cart = payload.buyNow ? { items: [] } : await readCurrentCart(fpi);
+      const addedQuantity = (payload.addCartRequestInput?.items || []).reduce(
+        (total, item) => total + (Number(item.quantity) || 1),
+        0
+      );
+      if (getCartQuantity(cart) + addedQuantity > MAX_CART_QUANTITY) {
+        throw new Error(CART_QUANTITY_MESSAGE);
+      }
+      return fpi.executeGQL(query, payload, { skipCache: true });
+    });
+  } catch (error) {
+    return { data: { addItemsToCart: { success: false, message: error.message } } };
+  }
+}
+
+/**
+ * True only for http(s) YouTube URLs. Product media uses this to decide whether
+ * to render a YouTube iframe, so a crafted value such as
+ * "javascript:alert(1)//youtube" or "https://evil.example/youtube" is never
+ * used as an iframe src. Valid YouTube URLs behave exactly as before.
+ */
+export function isYouTubeUrl(url) {
+  if (typeof url !== "string" || !url.includes("youtube")) return false;
+  const value = url.trim();
+  const candidate = /^[a-z][a-z\d+.-]*:/i.test(value)
+    ? value
+    : `https://${value.replace(/^\/\//, "")}`;
+  try {
+    const { protocol, hostname } = new URL(candidate);
+    if (protocol !== "https:" && protocol !== "http:") return false;
+    return /(^|\.)youtube(-nocookie)?\.com$/i.test(hostname);
+  } catch {
+    return false;
+  }
+}

@@ -60,6 +60,7 @@ export function Component({ props = {}, globalConfig = {}, blocks }) {
     isNotServicable,
     isOutOfStock,
     onUpdateCartItems,
+    onValidateCartQuantity,
     isGstInput = true,
     isPlacingForCustomer,
     isRemoveModalOpen = false,
@@ -373,6 +374,7 @@ export function Component({ props = {}, globalConfig = {}, blocks }) {
                           imageWidth={250}
                           globalConfig={globalConfig}
                           onUpdateCartItems={onUpdateCartItems}
+                          onValidateCartQuantity={onValidateCartQuantity}
                           currentSize={currentSize}
                           itemIndex={itemIndex}
                           sizeModalItemValue={sizeModalItemValue}

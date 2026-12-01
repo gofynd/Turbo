@@ -15,6 +15,8 @@ import {
   getListingProductImageEffects,
   getCustomFontSize,
   isRunningOnClient,
+  getAlgoliaLocationDetail,
+  getSelectedPincode,
 } from "../../helper/utils";
 import productPlaceholder from "../../assets/images/placeholder3x4.png";
 import useAddToCartModal from "./useAddToCartModal";
@@ -22,6 +24,7 @@ import { useAccounts, useWishlist, useThemeConfig } from "../../helper/hooks";
 import useInternational from "../../components/header/useInternational";
 import useMinicart from "../cart/useMinicart";
 import { prefetchCache } from "../../helper/prefetch-cache";
+import { withRequestContext } from "../../helper/request-context";
 import useListingScrollRestoration from "./useListingScrollRestoration";
 
 const INFINITE_PAGE_SIZE = 12;
@@ -245,7 +248,9 @@ const useProductListing = ({ fpi, props }) => {
       if (loading_options === "pagination") payload.pageNo = pageNo || 1;
 
       // Check prefetch cache before making a network request
-      const CACHE_KEY = `plp-${location?.search || ""}`;
+      // Same key shape as usePrefetchProductsOnHover: a prefetch made under a
+      // different currency/country/location must not be reused here.
+      const CACHE_KEY = withRequestContext(`plp-${location?.search || ""}`);
       const cached = prefetchCache.get(CACHE_KEY);
 
       if (cached?.products) {
@@ -349,8 +354,9 @@ const useProductListing = ({ fpi, props }) => {
 
       fetch(url, {
         headers: {
-          "x-location-detail": JSON.stringify({
-            country_iso_code: i18nDetails?.countryCode || "IN",
+          "x-location-detail": getAlgoliaLocationDetail({
+            countryCode: i18nDetails?.countryCode,
+            pincode: getSelectedPincode(fpi),
           }),
           "x-currency-code":
             i18nDetails?.currency?.code || defaultCurrency?.code,

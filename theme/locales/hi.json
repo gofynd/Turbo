@@ -474,6 +474,9 @@
         "pincode_verification_failure": "पिनकोड सत्यापन विफल रहा",
         "is_required": "आवश्यक है",
         "address_selection_failure": "एक पते का चयन करने में विफल",
+        "address_load_failure": "आपके सहेजे गए पते लोड नहीं हो सके। कृपया फिर से प्रयास करें।",
+        "choose_account_address": "कृपया अपने खाते के लिए डिलीवरी पता चुनें या जोड़ें।",
+        "not_serviceable": "इस पते पर आपके कार्ट के उत्पादों की डिलीवरी उपलब्ध नहीं है।",
         "address_addition_failure": "एक पता जोड़ने में विफल",
         "address_addition_success": "पता सफलतापूर्वक जोड़ा गया",
         "new_address_creation_failure": "नया पता बनाने में विफल",
@@ -1053,6 +1056,9 @@
       "payment_logo_alt_text": "भुगतान लोगो"
     },
     "header": {
+      "auto_location_permission_denied": "लोकेशन की अनुमति बंद है। ब्राउज़र सेटिंग में इसे चालू करें या मैन्युअल रूप से लोकेशन चुनें।",
+      "auto_location_permission_required": "वर्तमान लोकेशन का उपयोग करके अनुमति दें या मैन्युअल रूप से लोकेशन चुनें।",
+      "auto_location_unavailable": "आपकी वर्तमान लोकेशन नहीं मिल सकी। डिवाइस की लोकेशन सेटिंग जाँचें या मैन्युअल रूप से लोकेशन चुनें।",
       "location_access_failed": "स्थान का उपयोग विफल रहा।पिनकोड मैन्युअल रूप से दर्ज करें",
       "language_is_required": "भाषा की आवश्यकता है",
       "fetching": "लाना ...",

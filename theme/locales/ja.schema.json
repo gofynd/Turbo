@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "フッターロゴの最大高さ（モバイル）",
         "footer_logo_max_height_desktop": "フッターロゴの最大高さ（デスクトップ）",
         "open_same_tab": "同じタブでソーシャルリンクを開きます",
-        "open_same_tab_info": "これをチェックして、新しいタブではなく同じタブでソーシャルメディアリンクを開きます"
+        "open_same_tab_info": "これをチェックして、新しいタブではなく同じタブでソーシャルメディアリンクを開きます",
+        "footer_nav_link_target": "フッターナビゲーションリンクを開く場所",
+        "footer_nav_link_target_info": "フッターメニューのリンクを開く場所を選択します。「ソーシャルリンクの設定に従う」は従来の動作を維持します：「同じタブでソーシャルリンクを開きます」がオンの場合、フッターのリンクは新しいタブで開きます。",
+        "footer_nav_link_target_inherit": "ソーシャルリンクの設定に従う",
+        "footer_nav_link_target_same_tab": "同じタブ",
+        "footer_nav_link_target_new_tab": "新しいタブ"
       },
       "cart_and_button_configuration": {
         "cart_options": "カートオプション",

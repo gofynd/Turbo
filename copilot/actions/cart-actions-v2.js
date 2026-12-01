@@ -14,6 +14,10 @@ import {
 // Import legacy utilities only for backward compatibility
 import { checkPincodeDelivery, clearCart } from "../utils/cart-utils.js";
 import {
+  consumeConfirmation,
+  requestConfirmation,
+} from "../utils/confirmation-utils";
+import {
   getCurrentPincodeFromStore,
   getFpiState,
   createErrorResponse,
@@ -869,22 +873,26 @@ export const cartActionsV2 = [
           description: "Confirmation to clear the cart",
           default: false,
         },
+        confirmation_token: {
+          type: "string",
+          description:
+            "Token returned by the previous call of this tool. Pass it only after the shopper has explicitly confirmed.",
+        },
       },
     },
-    handler: async ({ confirm = false }) => {
+    handler: async ({ confirm = false, confirmation_token = null }) => {
       console.log("🗑️ [CLEAR CART] Starting cart clearance", {
         confirm,
         timestamp: new Date().toISOString(),
       });
 
       try {
-        if (!confirm) {
-          return createErrorResponse(
-            false,
+        if (!consumeConfirmation("clear_cart", {}, confirmation_token)) {
+          return requestConfirmation(
+            "clear_cart",
+            {},
             "Are you sure you want to clear your entire cart? This action cannot be undone. Please confirm to proceed.",
-            "confirmation_required",
             {
-              required_action: "Set confirm parameter to true",
               warning: "This will remove all items from your cart permanently",
             }
           );

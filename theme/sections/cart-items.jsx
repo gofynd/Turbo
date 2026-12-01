@@ -24,7 +24,7 @@ import useCartShare from "../page-layouts/cart/useCartShare";
 import useCartComment from "../page-layouts/cart/useCartComment";
 import useCartGst from "../page-layouts/cart/useCartGst";
 import useCartCoupon from "../page-layouts/cart/useCartCoupon";
-import { useThemeFeature, useDeliverPromise } from "../helper/hooks";
+import { useThemeFeature, useDeliverPromise, useSnackbar } from "../helper/hooks";
 import EmptyCartIcon from "../assets/images/empty-cart.svg";
 import RewardIcon from "../assets/images/rewards.svg";
 import RewardBagIcon from "../assets/images/reward-bag.svg";
@@ -37,11 +37,14 @@ import {
   formatLocale,
   convertUTCDateToLocalDate,
   translateDynamicLabel,
+  exceedsCartQuantity,
+  CART_CHECKOUT_MESSAGE,
 } from "../helper/utils";
 
 export function Component({ props, globalConfig = {}, blocks }) {
   const { t } = useGlobalTranslation("translation");
   const fpi = useFPI();
+  const { showSnackbar } = useSnackbar();
 
   const { isCrossBorderOrder } = useThemeFeature({ fpi });
   const { getFormattedPromise } = useDeliverPromise({ fpi });
@@ -63,6 +66,7 @@ export function Component({ props, globalConfig = {}, blocks }) {
     isNotServicable,
     isOutOfStock,
     onUpdateCartItems,
+    onValidateCartQuantity,
     isGstInput = true,
     isPlacingForCustomer,
     isRemoveModalOpen = false,
@@ -87,6 +91,13 @@ export function Component({ props, globalConfig = {}, blocks }) {
     getFulfillmentOptions = () => {},
     fetchProductPrice = () => {},
   } = useCart(fpi);
+
+  const isCartOverQuantityLimit = exceedsCartQuantity(cartData);
+  useEffect(() => {
+    if (isCartOverQuantityLimit) {
+      showSnackbar(CART_CHECKOUT_MESSAGE, "error");
+    }
+  }, [isCartOverQuantityLimit]);
   const CART = useGlobalStore(fpi.getters.CART);
   const { cart_items } = CART || {};
   const cartItemsLoading = cart_items?.loading || false;
@@ -395,6 +406,7 @@ export function Component({ props, globalConfig = {}, blocks }) {
                                     productImage={productImage}
                                     globalConfig={globalConfig}
                                     onUpdateCartItems={onUpdateCartItems}
+                                    onValidateCartQuantity={onValidateCartQuantity}
                                     currentSize={currentSize}
                                     itemIndex={itemIndex}
                                     sizeModalItemValue={sizeModalItemValue}

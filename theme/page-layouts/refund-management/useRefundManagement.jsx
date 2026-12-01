@@ -37,6 +37,9 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
     }
 
     const urlParams = new URLSearchParams(window.location.search);
+    const selectedBagIds = (urlParams.get("selectedBagIds") || "")
+      .split(",")
+      .filter(Boolean);
     const selectedBagId = urlParams.get("selectedBagId")?.split(",")?.[0];
     const bagId = Number(selectedBagId);
     const bags = shipmentDetails?.bags || [];
@@ -49,7 +52,22 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
     const shouldIncludeFullBundle =
       bundleGroupId && (isCancellation || allowPartialReturn === false);
     let selectedBags = [];
-    if (shouldIncludeFullBundle) {
+    if (selectedBagIds.length > 1) {
+      const selectedBagIdSet = new Set(selectedBagIds.map(String));
+      const selectedBagRecords = bags.filter((bag) =>
+        selectedBagIdSet.has(String(bag?.id))
+      );
+      const selectedBundleIds = new Set(
+        selectedBagRecords
+          .map((bag) => bag?.bundle_details?.bundle_group_id)
+          .filter(Boolean)
+      );
+      selectedBags = bags.filter(
+        (bag) =>
+          selectedBagIdSet.has(String(bag?.id)) ||
+          selectedBundleIds.has(bag?.bundle_details?.bundle_group_id)
+      );
+    } else if (shouldIncludeFullBundle) {
       selectedBags = bags.filter(
         (bag) => bag?.bundle_details?.bundle_group_id === bundleGroupId
       );
@@ -58,7 +76,11 @@ const useRefundManagement = (fpi, { enabled = true } = {}) => {
     }
     const lineNumbers = selectedBags.map((bag) => {
       let bagQuantity = bag.quantity;
-      if (!shouldIncludeFullBundle && quantity !== null) {
+      if (
+        selectedBagIds.length <= 1 &&
+        !shouldIncludeFullBundle &&
+        quantity !== null
+      ) {
         bagQuantity = quantity;
       }
       return {

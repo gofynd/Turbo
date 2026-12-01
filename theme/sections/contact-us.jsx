@@ -2,14 +2,40 @@ import React from "react";
 import useHeader from "../components/header/useHeader";
 import { CREATE_TICKET } from "../queries/supportQuery";
 import { useSnackbar } from "../helper/hooks";
-import Base64 from "crypto-js/enc-base64";
-import Utf8 from "crypto-js/enc-utf8";
 import { useFPI, useGlobalTranslation } from "fdk-core/utils";
 import ContactPage from "@gofynd/theme-template/pages/contact-us/contact-us";
 import SocailMedia from "../components/socail-media/socail-media";
 import "@gofynd/theme-template/pages/contact-us/contact-us.css";
 import { getConfigFromProps } from "../helper/utils";
 import { useLocation } from "react-router-dom";
+
+// Visitor input is embedded in the support-ticket HTML, so it must be escaped.
+const escapeHtml = (value) =>
+  String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+// UTF-8 safe Base64 (same output as crypto-js Utf8.parse + Base64.stringify).
+const toBase64Utf8 = (value) => {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return btoa(binary);
+};
+
+// URLSearchParams already decodes values; decoding again throws on a stray "%".
+const safeDecode = (value) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
 
 function Component({ props = {} }) {
   const fpi = useFPI();
@@ -23,7 +49,7 @@ function Component({ props = {} }) {
     const params = new URLSearchParams(search);
 
     const sanitize = (val) =>
-      decodeURIComponent(val || "")
+      safeDecode(val || "")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/^"|"$/g, "")
@@ -67,20 +93,19 @@ function Component({ props = {} }) {
     try {
       let finalText = "";
       if (data?.name) {
-        finalText += `<b>${t("resource.header.shop_logo_alt_text")}: </b>${data?.name}<br>`;
+        finalText += `<b>${t("resource.header.shop_logo_alt_text")}: </b>${escapeHtml(data?.name)}<br>`;
       }
       if (data?.phone) {
-        finalText += `<b>${t("resource.header.contact")}: </b>${data?.phone}<br>`;
+        finalText += `<b>${t("resource.header.contact")}: </b>${escapeHtml(data?.phone)}<br>`;
       }
       if (data?.email) {
-        finalText += `<b>${t("resource.common.email")}: </b>${data?.email}<br>`;
+        finalText += `<b>${t("resource.common.email")}: </b>${escapeHtml(data?.email)}<br>`;
       }
       if (data?.comment) {
-        finalText += `<b>${t("resource.header.comment")}: </b>${data?.comment}<br>`;
+        finalText += `<b>${t("resource.header.comment")}: </b>${escapeHtml(data?.comment)}<br>`;
       }
       finalText = `<div>${finalText}</div>`;
-      const wordArray = Utf8.parse(finalText);
-      finalText = Base64.stringify(wordArray);
+      finalText = toBase64Utf8(finalText);
       const values = {
         addTicketPayloadInput: {
           _custom_json: {

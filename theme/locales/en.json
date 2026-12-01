@@ -508,6 +508,9 @@
         "pincode_verification_failure": "Pincode verification failed",
         "is_required": "is required",
         "address_selection_failure": "Failed to select an address",
+        "address_load_failure": "Could not load your saved addresses. Please try again.",
+        "choose_account_address": "Please choose or add a delivery address for your account.",
+        "not_serviceable": "This address is not serviceable for your cart.",
         "address_addition_failure": "Failed to add an address",
         "address_addition_success": "Address added successfully",
         "new_address_creation_failure": "Failed to create new address",
@@ -997,7 +1000,7 @@
       "wohooo": "WOHOOO",
       "no_coupons_available": "No coupons available",
       "coupon_code_prompt": "If you have a coupon code try typing it in the coupon code box above",
-      "check_delivery_time_services": "Check delivery time & services",
+      "check_delivery_time_services": "Check Delivery Time",
       "change": "Change",
       "enter_pin_code": "Enter Pincode",
       "select_location": "Select Location",
@@ -1031,7 +1034,13 @@
       "sorry_invalid_coupon": "Sorry, invalid coupon code.",
       "redeem_all_available_points": "Redeem all available points",
       "redeem_points_one": "Redeem {{count}} point",
-      "redeem_points_other": "Redeem {{count}} points"
+      "redeem_points_other": "Redeem {{count}} points",
+      "clear_cart_confirm_title": "Remove all items?",
+      "clear_cart_confirm_message": "Are you sure you want to remove all items from your cart?",
+      "move_all_wishlist_confirm_title": "Move all items to wishlist?",
+      "move_all_wishlist_confirm_message": "Are you sure you want to move all items to your wishlist?",
+      "all_moved_to_wishlist": "All items moved to wishlist",
+      "moving_to_wishlist": "Moving to wishlist..."
     },
     "compare": {
       "product_comparison_limit": "You can only compare 4 products at a time",
@@ -1177,6 +1186,9 @@
       "payment_logo_alt_text": "Payment Logo"
     },
     "header": {
+      "auto_location_permission_denied": "Location access is off. Enable it in browser settings or choose a location manually.",
+      "auto_location_permission_required": "Allow location access using Use Current Location, or choose a location manually.",
+      "auto_location_unavailable": "We could not determine your current location. Check your device location settings or choose a location manually.",
       "location_access_failed": "Location access failed. Enter pincode manually",
       "language_is_required": "Language is reuqired",
       "location_label": "Select Location",
@@ -1237,6 +1249,9 @@
       "select_pay_later_option": "Select Pay Later option",
       "place_order": "PLACE ORDER",
       "cod_extra_charge": "will be charged extra for Cash on delivery option",
+      "resume_split_cod_message": "Selecting COD will assign the entire remaining balance to it as the final split.",
+      "store_credit_unavailable": "Store credit can’t be used for this order. Please choose another payment method.",
+      "store_credit_recovery_failed": "Unable to update store credit and payment options. Please try again.",
       "pay_on_delivery": "Pay in cash or using UPI at the time of delivery",
       "cash_on_delivery": "Cash On Delivery (Cash/UPI)",
       "search_for_banks": "Search for Banks",

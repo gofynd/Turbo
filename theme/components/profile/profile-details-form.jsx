@@ -409,6 +409,7 @@ function ProfileDetailsForm({
                     <FyInput
                       {...field}
                       label="Email Address"
+                      required={true}
                       labelVariant="floating"
                       labelClassName={styles.inputLabel}
                       inputClassName={`${styles.inputField} ${isEmailVerified ? styles.verifiedInput : ""}`}

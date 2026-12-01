@@ -5,7 +5,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, useLocation } from "react-router-dom";
 import {
   useGlobalStore,
   useNavigate,
@@ -29,7 +29,45 @@ import {
   capitalize,
   getAddressStr,
   translateDynamicLabel,
+  validateCheckoutQuantity,
 } from "../../helper/utils";
+
+import {
+  needsDeliveryAddress,
+  getEffectiveDeliveryAddress,
+  readDeliveryAddress,
+  getDeliverySelectionKey,
+  getNewAddressFormSeed,
+  getNewAddressLocationDraft,
+  getDeliveryDraftContact,
+  readLocationDetails,
+  getDeliveryCustomerIdentity,
+  ownsDeliveryAddress,
+  clearDeliveryAddressId,
+} from "../../helper/delivery-address-selection";
+import { loadCustomerDeliveryAddresses } from "../../helper/hooks/useDeliveryAddressOwnership";
+import {
+  getAddressCountryIso,
+  getAddressCountryOptions,
+  findAddressCountry,
+  hasRequiredAddressLocation,
+  isSavedAddressComplete,
+  isDeliveryLocationInCountry,
+} from "../../helper/address-country";
+import {
+  getHeaderCountrySwitch,
+  getCartAddressIdForCountry,
+} from "../../helper/header-country-switch";
+
+export const CART_DELIVERY_MODAL_INTENT_KEY = "cartDeliveryModalIntent";
+
+function pushCartDeliveryModalIntent(fpi, action, extras = {}) {
+  fpi.custom.setValue(CART_DELIVERY_MODAL_INTENT_KEY, {
+    id: Date.now(),
+    action,
+    ...extras,
+  });
+}
 
 function sanitizeAddressPayload(formValues = {}) {
   const payload = { ...formValues };
@@ -41,18 +79,20 @@ function sanitizeAddressPayload(formValues = {}) {
     delete payload.geo_location;
   }
 
-  // drop undefined fields
   Object.keys(payload).forEach((k) => {
     if (payload[k] === undefined) delete payload[k];
   });
 
-  // Convert country object to country name string if it's an object
   if (
     payload.country &&
     typeof payload.country === "object" &&
     payload.country !== null
   ) {
-    payload.country = payload.country.display_name || payload.country.name || payload.country.iso2 || String(payload.country);
+    payload.country =
+      payload.country.display_name ||
+      payload.country.name ||
+      payload.country.iso2 ||
+      String(payload.country);
   }
 
   if (
@@ -61,7 +101,8 @@ function sanitizeAddressPayload(formValues = {}) {
     payload?.phone?.countryCode
   ) {
     // Clean countryCode by removing all plus signs, then add a single plus
-    const cleanCountryCode = payload.phone.countryCode?.replace(/\+/g, "") || "";
+    const cleanCountryCode =
+      payload.phone.countryCode?.replace(/\+/g, "") || "";
     payload.country_phone_code = cleanCountryCode ? `+${cleanCountryCode}` : "";
     payload.phone = payload.phone.mobile;
   }
@@ -69,24 +110,71 @@ function sanitizeAddressPayload(formValues = {}) {
   return payload;
 }
 
-const useCartDeliveryLocation = ({ fpi }) => {
+function hasAddressMobileNumber(addr) {
+  const phone = addr?.phone ?? addr?.mobile ?? addr?.mobile_number;
+  const mobile =
+    phone && typeof phone === "object"
+      ? (phone.mobile ?? phone.phone ?? "")
+      : phone;
+  return Boolean(String(mobile || "").trim());
+}
+
+function hasSelectedAddressDetails(addr) {
+  return Boolean(
+    addr?.id ||
+    addr?.address ||
+    addr?.area ||
+    addr?.city ||
+    addr?.state ||
+    addr?.name ||
+    addr?.landmark
+  );
+}
+
+/**
+ * Split cart page: pass `isDeliveryModalHost: true` only for the section that
+ * renders `delivery_header` / `DeliveryLocation`. The other section posts modal
+ * intents via {@link CART_DELIVERY_MODAL_INTENT_KEY} on `fpi.custom`.
+ */
+const useCartDeliveryLocation = ({
+  fpi,
+  isDeliveryModalHost = true,
+  onAddressApplied = () => {},
+  continueAddressFlowAfterLocation = false,
+}) => {
   const { t } = useGlobalTranslation("translation");
   const [searchParams] = useSearchParams();
+  const routerLocation = useLocation();
   const navigate = useNavigate();
   const locationDetails = useGlobalStore(fpi?.getters?.LOCATION_DETAILS);
+  const pincodeDetails = useGlobalStore(fpi?.getters?.PINCODE_DETAILS);
   const isLoggedIn = useGlobalStore(fpi.getters.LOGGED_IN);
   const CART = useGlobalStore(fpi.getters.CART);
   const { selectedAddress } = useGlobalStore(fpi?.getters?.CUSTOM_VALUE);
+  const customValues = useGlobalStore(fpi?.getters?.CUSTOM_VALUE) || {};
   const userDetails = useGlobalStore(fpi.getters.USER_DATA);
 
   const { cart_items } = CART || {};
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [isPincodeModalOpen, setIsPincodeModalOpen] = useState(false);
   // Get restored address from localStorage as fallback
-  const [restoredAddress] = useLocalStorage("selectedAddress", null);
+  const [storedRestoredAddress] = useLocalStorage("selectedAddress", null);
+  // This value is read once on mount. The header (minicart) instance outlives
+  // a header country switch, after which that copy belongs to the previous
+  // country; the switch cleared storage, so it must not be used.
+  const restoredAddress = getHeaderCountrySwitch(fpi)
+    ? null
+    : storedRestoredAddress;
 
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [isAddAddressModalOpen, setIsAddAddressModalOpen] = useState(false);
+  const [isGuestCheckoutInitiated, setIsGuestCheckoutInitiated] =
+    useState(false);
+  const wasGlobalLocationModalOpen = useRef(false);
+  const previousGuestPincodeRef = useRef("");
+  const lastProcessedModalIntentIdRef = useRef(0);
+  const pendingGuestAddressFormOpenRef = useRef(false);
+  const pendingLoggedInAddressModalOpenRef = useRef(false);
   const [error, setError] = useState(null);
   const [addrError, setAddrError] = useState(null);
   const [isNewAddress, setIsNewAddress] = useState(true);
@@ -103,7 +191,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
     updateAddress: updateAddressMutation,
     removeAddress: removeAddressMutation,
     isLoading: isAddressLoading,
-  } = useAddress({ fpi, pageName: "cart" });
+  } = useAddress({ fpi });
   const { isServiceability } = useThemeFeature({ fpi });
   const { isHeaderMap, isCheckoutMap, mapApiKey } = useGoogleMapConfig({ fpi });
   const { showSnackbar } = useSnackbar();
@@ -111,7 +199,117 @@ const useCartDeliveryLocation = ({ fpi }) => {
   const buyNow = JSON.parse(searchParams?.get("buy_now") || "false");
 
   useEffect(() => {
-    // Fetch addresses when logged in and addresses are not loaded
+    const q = new URLSearchParams(routerLocation.search || "");
+    const err = q.get("checkout_error");
+    if (!err) return;
+    const onCart =
+      routerLocation.pathname === "/cart/bag" ||
+      routerLocation.pathname === "/cart/bag/";
+    if (!onCart) return;
+    const messages = {
+      missing_address:
+        t("resource.cart.select_address_to_checkout") ||
+        "Choose a full delivery address on the cart page before checkout.",
+      address_invalid:
+        t("resource.cart.checkout_address_invalid") ||
+        "Your delivery address could not be used for checkout. Please fix it on the cart page.",
+    };
+    showSnackbar(messages[err] || messages.address_invalid, "error");
+    q.delete("checkout_error");
+    const next = q.toString();
+    navigate(
+      {
+        pathname: routerLocation.pathname,
+        search: next ? `?${next}` : "",
+      },
+      { replace: true }
+    );
+  }, [
+    routerLocation.pathname,
+    routerLocation.search,
+    navigate,
+    showSnackbar,
+    t,
+  ]);
+
+  const otherModePromptedForCartId = useRef(null);
+  const lastGuestCartAreaSyncKey = useRef("");
+
+  useEffect(() => {
+    const onCart =
+      routerLocation.pathname === "/cart/bag" ||
+      routerLocation.pathname === "/cart/bag/";
+    if (!onCart || !isLoggedIn || !cart_items?.id) return;
+    if (cart_items.checkout_mode !== "other") return;
+    if (cart_items.address_id) {
+      otherModePromptedForCartId.current = null;
+      return;
+    }
+    if (otherModePromptedForCartId.current === cart_items.id) return;
+    otherModePromptedForCartId.current = cart_items.id;
+    if (!isDeliveryModalHost) {
+      pushCartDeliveryModalIntent(fpi, "OPEN_ADDRESS_MODAL");
+    } else {
+      setIsAddressModalOpen(true);
+    }
+  }, [
+    routerLocation.pathname,
+    isLoggedIn,
+    cart_items?.id,
+    cart_items?.checkout_mode,
+    cart_items?.address_id,
+    isDeliveryModalHost,
+    fpi,
+  ]);
+
+  useEffect(() => {
+    if (isLoggedIn) return;
+    const onCart =
+      routerLocation.pathname === "/cart/bag" ||
+      routerLocation.pathname === "/cart/bag/";
+    if (!onCart || !cart_items?.id) return;
+
+    const pc = (
+      selectedAddress?.area_code ||
+      selectedAddress?.pincode ||
+      restoredAddress?.area_code ||
+      restoredAddress?.pincode ||
+      (pincodeDetails?.locality === "pincode" ? pincodeDetails.localityValue : "") ||
+      locationDetails?.pincode ||
+      ""
+    )
+      .toString()
+      .trim();
+
+    if (!pc) return;
+
+    const key = `${cart_items.id}:${pc}`;
+    if (lastGuestCartAreaSyncKey.current === key) return;
+    lastGuestCartAreaSyncKey.current = key;
+
+    fpi.executeGQL(CART_DETAILS, {
+      buyNow,
+      includeAllItems: true,
+      includeCodCharges: true,
+      includeBreakup: true,
+      areaCode: pc,
+    });
+  }, [
+    isLoggedIn,
+    routerLocation.pathname,
+    cart_items?.id,
+    selectedAddress?.area_code,
+    selectedAddress?.pincode,
+    restoredAddress?.area_code,
+    restoredAddress?.pincode,
+    pincodeDetails?.localityValue,
+    pincodeDetails?.locality,
+    locationDetails?.pincode,
+    buyNow,
+    fpi,
+  ]);
+
+  useEffect(() => {
     if (isLoggedIn && !allAddress?.length && !isAddressLoading) {
       fetchAddresses().catch(() => {
         // Handle address fetch errors gracefully
@@ -133,6 +331,10 @@ const useCartDeliveryLocation = ({ fpi }) => {
     fpi,
   });
 
+  function isGuestSelectedAddressReadyForCheckout(address) {
+    return isSavedAddressComplete(address, countryDetails);
+  }
+
   // Conditionally exclude phone from user data when international shipping is enabled
   // Must be after useInternational hook to access isInternational
   const userDataForForm = useMemo(() => {
@@ -144,22 +346,12 @@ const useCartDeliveryLocation = ({ fpi }) => {
   }, [userDetails, isInternational]);
   const { updatedSelectedAddress, clearSelectedAddress } = useHyperlocal(fpi);
 
-  /**
-   * Sync selectedAddressId with selectedAddress from global store
-   * This ensures that when user comes back from checkout, their selected address is maintained
-   *
-   * This effect runs after addresses are loaded and syncs the local state with the global store.
-   * It respects Google-selected addresses (which don't have an id) and only syncs saved addresses.
-   * It does NOT override user's manual selection in the address modal.
-   */
   useEffect(() => {
     // Wait for addresses to finish loading before syncing
     if (isAddressLoading) {
       return;
     }
 
-    // Don't sync if user is actively selecting an address in the modal
-    // This prevents overriding user's manual selection
     if (isAddressModalOpen || isUserSelectingAddressRef.current) {
       return;
     }
@@ -168,12 +360,12 @@ const useCartDeliveryLocation = ({ fpi }) => {
     const isGoogleSelectedAddress =
       selectedAddress?.geo_location && !selectedAddress?.id;
     if (isGoogleSelectedAddress) {
+      setSelectedAddressId("");
       return;
     }
 
     // Only sync if we have a selected address in global store with an id
     if (selectedAddress?.id && allAddress?.length > 0) {
-      // Verify the address exists in the address list
       const addressExists = allAddress.some(
         (addr) => addr?.id === selectedAddress.id
       );
@@ -191,24 +383,31 @@ const useCartDeliveryLocation = ({ fpi }) => {
   ]);
 
   useEffect(() => {
-    // Wait for addresses to finish loading
     if (isAddressLoading) {
       return;
     }
 
-    // Only set default address if there's no selected address in global store
     if (selectedAddress?.id) {
       return;
     }
 
-    // Skip Google-selected addresses
     const isGoogleSelectedAddress =
       selectedAddress?.geo_location && !selectedAddress?.id;
     if (isGoogleSelectedAddress) {
       return;
     }
 
-    if (defaultAddress?.id && !selectedAddressId) {
+    // After a header country switch, only preselect an address in that country.
+    const switchedCountryIso = getHeaderCountrySwitch(fpi);
+    const isPreselectable = (addr) =>
+      !switchedCountryIso || getAddressCountryIso(addr) === switchedCountryIso;
+    if (switchedCountryIso) {
+      const countryAddress =
+        (isPreselectable(defaultAddress) && defaultAddress) ||
+        otherAddresses?.find(isPreselectable);
+      if (countryAddress?.id && !selectedAddressId)
+        setSelectedAddressId(countryAddress.id);
+    } else if (defaultAddress?.id && !selectedAddressId) {
       setSelectedAddressId(defaultAddress.id);
     } else if (otherAddresses?.length && !selectedAddressId) {
       setSelectedAddressId(otherAddresses?.[0]?.id);
@@ -223,85 +422,13 @@ const useCartDeliveryLocation = ({ fpi }) => {
     otherAddresses,
   ]);
 
-  // Track if addresses have been fetched at least once
-  const hasAddressesFetchedRef = useRef(false);
-
-  // Mark addresses as fetched when we get a non-empty response
-  useEffect(() => {
-    if (!isAddressLoading && allAddress?.length > 0) {
-      hasAddressesFetchedRef.current = true;
-    }
-  }, [isAddressLoading, allAddress?.length]);
-
-  /**
-   * Validate that the selected address from global store still exists
-   * This handles the case when an address is deleted in checkout page
-   * and user navigates back to cart page
-   */
-  useEffect(() => {
-    // Only run for logged-in users
-    if (!isLoggedIn) {
-      return;
-    }
-
-    // Wait for addresses to finish loading
-    if (isAddressLoading) {
-      return;
-    }
-
-    // Skip validation for Google-selected addresses (has geo_location but no id)
-    // These are temporary addresses selected via Google Maps and should be preserved
-    const isGoogleSelectedAddress =
-      selectedAddress?.geo_location && !selectedAddress?.id;
-    if (isGoogleSelectedAddress) {
-      return;
-    }
-
-    // Only validate if we have a selected address with an id from global store
-    if (!selectedAddress?.id) {
-      return;
-    }
-
-    // Check if selectedAddress from global store exists in the address list
-    if (allAddress?.length > 0) {
-      const addressExists = allAddress.some(
-        (addr) => addr?.id === selectedAddress.id
-      );
-
-      // If the selected address doesn't exist anymore, clear it
-      if (!addressExists) {
-        clearSelectedAddress?.();
-        // Also clear local selectedAddressId if it matches
-        if (selectedAddressId === selectedAddress.id) {
-          setSelectedAddressId("");
-        }
-      }
-    } else if (allAddress?.length === 0 && hasAddressesFetchedRef.current) {
-      // IMPORTANT: Only clear if we've actually fetched addresses before and got empty result
-      // This prevents clearing on initial page load when addresses haven't been fetched yet
-      // If we have a selected address but no addresses in the list, clear it
-      // This handles the case where all addresses were deleted
-      // But preserve Google-selected addresses
-      if (!isGoogleSelectedAddress) {
-        clearSelectedAddress?.();
-        if (selectedAddressId) {
-          setSelectedAddressId("");
-        }
-      }
-    }
-    // NOTE: If allAddress is empty and we haven't fetched yet, do nothing
-    // The selected address from localStorage will be preserved
-  }, [
-    isLoggedIn,
-    isAddressLoading,
-    allAddress,
-    selectedAddress?.id, // Only depend on the ID, not the whole object
-    selectedAddress?.geo_location, // Added for Google-selected address check
-    selectedAddressId,
-    clearSelectedAddress,
-  ]);
+  // Account ownership is checked against a fresh list below. A cached guest
+  // or member list must not clear the entered address while login is settling.
 
   const [selectedCountry, setSelectedCountry] = useState(currentCountry);
+  const [addressFormItem, setAddressFormItem] = useState(null);
+  const [editingAddressId, setEditingAddressId] = useState(null);
+  const isEditing = Boolean(editingAddressId);
   const [countrySearchText, setCountrySearchText] = useState("");
   // Track country details for the address being edited
   const [editingAddressCountryDetails, setEditingAddressCountryDetails] =
@@ -310,6 +437,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
   // Track if we're in the middle of a user-initiated country change
   const isUserChangingCountry = useRef(false);
   const timeoutRef = useRef(null);
+  const countryChangeRequest = useRef(0);
 
   useEffect(() => {
     // Only sync selectedCountry with currentCountry if user is not actively changing country
@@ -319,9 +447,9 @@ const useCartDeliveryLocation = ({ fpi }) => {
     }
   }, [currentCountry]);
 
-  // Cleanup timeout on unmount
   useEffect(() => {
     return () => {
+      countryChangeRequest.current += 1;
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
@@ -333,18 +461,49 @@ const useCartDeliveryLocation = ({ fpi }) => {
     return editingAddressCountryDetails || countryDetails;
   }, [editingAddressCountryDetails, countryDetails]);
 
-  const { formSchema, defaultAddressItem } = useAddressFormSchema({
+  const { formSchema, defaultAddressItem: schemaDefaultAddressItem } =
+    useAddressFormSchema({
+      fpi,
+      countryCode: countryDetailsForSchema?.phone_code,
+      countryIso: countryDetailsForSchema?.iso2,
+      addressTemplate:
+        countryDetailsForSchema?.fields?.address_template?.checkout_form,
+      addressFields: countryDetailsForSchema?.fields?.address,
+      addressItem: addressFormItem,
+    });
+  const defaultAddressItem = useMemo(() => {
+    const deliveryAddress = readDeliveryAddress(
+      fpi,
+      getEffectiveDeliveryAddress(selectedAddress, restoredAddress)
+    );
+    // After a storefront country change the delivery location still belongs
+    // to the previous country; a new address starts empty for the new one.
+    if (
+      !isDeliveryLocationInCountry(
+        deliveryAddress,
+        countryDetails,
+        locationDetails
+      )
+    ) {
+      return null;
+    }
+    return (
+      getNewAddressFormSeed(
+        deliveryAddress,
+        schemaDefaultAddressItem,
+        isCheckoutMap
+      ) ?? schemaDefaultAddressItem
+    );
+  }, [
     fpi,
-    countryCode: countryDetailsForSchema?.phone_code,
-    countryIso: countryDetailsForSchema?.iso2,
-    addressTemplate:
-      countryDetailsForSchema?.fields?.address_template?.checkout_form,
-    addressFields: countryDetailsForSchema?.fields?.address,
-  });
+    selectedAddress,
+    restoredAddress,
+    schemaDefaultAddressItem,
+    isCheckoutMap,
+    countryDetails,
+    locationDetails,
+  ]);
   const pincodeInput = usePincodeInput();
-  const [addressFormItem, setAddressFormItem] = useState(defaultAddressItem);
-  const [editingAddressId, setEditingAddressId] = useState(null);
-  const isEditing = Boolean(editingAddressId);
   const addressFormItemRef = useRef(defaultAddressItem);
 
   useEffect(() => {
@@ -358,36 +517,38 @@ const useCartDeliveryLocation = ({ fpi }) => {
     }
   }, [editingAddressId]); // Removed defaultAddressItem from dependencies to break infinite loop
 
-  function convertDropDownField(inputField) {
-    return {
-      key: inputField.name,
-      display: inputField.name,
-    };
-  }
 
-  const handleCountryChange = async (e) => {
+
+  const handleCountryChange = async (e, draft) => {
+    const request = ++countryChangeRequest.current;
     // Set flag to prevent useEffect from resetting our selection
     isUserChangingCountry.current = true;
 
-    const newSelectedCountry = countryCurrencies.find(
-      (country) => country.name === e
-    );
+    const newSelectedCountry = findAddressCountry(countryCurrencies, e);
 
     if (!newSelectedCountry) {
       isUserChangingCountry.current = false;
-      return;
+      return false;
     }
-
-    setSelectedCountry(newSelectedCountry);
 
     try {
       // Fetch country details and update store (this updates form schema)
-      const response = await fetchCountrieDetails({
-        countryIsoCode: newSelectedCountry?.iso2,
-      });
+      const response = await fetchCountrieDetails(
+        {
+          countryIsoCode: newSelectedCountry?.iso2,
+        },
+        { skipStoreUpdate: true },
+      );
+      if (request !== countryChangeRequest.current) return false;
 
-      if (response?.data?.country) {
+      if (
+        !response?.errors?.length &&
+        response?.data?.country?.iso2 === newSelectedCountry.iso2
+      ) {
+        setSelectedCountry(newSelectedCountry);
         const countryInfo = response.data.country;
+        setAddressFormItem(draft || null);
+        fpi.custom.setValue("countryDetails", countryInfo);
 
         // Get the default currency from the selected country object
         // This ensures we use the correct currency structure
@@ -404,7 +565,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
             phoneCode: countryInfo.phone_code,
             name: countryInfo.display_name,
           },
-          defaultCurrency?.code || countryInfo.currency?.code
+          defaultCurrency?.code || countryInfo.currency?.code,
         );
 
         // Reset flag after a delay to allow all state updates to complete
@@ -417,6 +578,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
           isUserChangingCountry.current = false;
           timeoutRef.current = null;
         }, 1500);
+        return true;
       } else {
         // Reset flag even if fetch fails
         isUserChangingCountry.current = false;
@@ -426,6 +588,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
         }
       }
     } catch (error) {
+      if (request !== countryChangeRequest.current) return false;
       // Reset flag on error
       isUserChangingCountry.current = false;
       if (timeoutRef.current) {
@@ -433,34 +596,32 @@ const useCartDeliveryLocation = ({ fpi }) => {
         timeoutRef.current = null;
       }
     }
+    showSnackbar(t("resource.common.error_message"), "error");
+    return false;
   };
 
   const handleCountrySearch = (event) => {
     setCountrySearchText(event);
   };
 
-  const getFilteredCountries = (selectedCountry) => {
-    if (!countrySearchText) {
-      return (
-        countryCurrencies.map((country) => convertDropDownField(country)) || []
-      );
-    }
-    return countryCurrencies?.filter(
-      (country) =>
-        country?.name
-          ?.toLowerCase()
-          ?.indexOf(countrySearchText?.toLowerCase()) !== -1 &&
-        country?.uid !== selectedCountry?.uid
-    );
+  const getFilteredCountries = () => {
+    return getAddressCountryOptions(countryCurrencies, countrySearchText);
   };
 
   const getLocality = (posttype, postcode) => {
     return fpi
-      .executeGQL(LOCALITY, {
-        locality: posttype,
-        localityValue: `${postcode}`,
-        country: selectedCountry?.meta?.country_code,
-      })
+      .executeGQL(
+        LOCALITY,
+        {
+          locality: posttype,
+          localityValue: `${postcode}`,
+          country:
+            countryDetailsForSchema?.iso2 ||
+            selectedCountry?.iso2 ||
+            selectedCountry?.meta?.country_code,
+        },
+        { skipStoreUpdate: true },
+      )
       .then((res) => {
         const data = { showError: false, errorMsg: "" };
         const localityObj = res?.data?.locality || false;
@@ -485,7 +646,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
         } else {
           showSnackbar(
             res?.errors?.[0]?.message ||
-              t("resource.common.address.pincode_verification_failure")
+              t("resource.common.address.pincode_verification_failure"),
           );
           data.showError = true;
           data.errorMsg =
@@ -504,17 +665,279 @@ const useCartDeliveryLocation = ({ fpi }) => {
     setEditingAddressCountryDetails(null);
   };
 
-  function handleButtonClick() {
-    if (isLoggedIn) {
-      setIsAddressModalOpen(true);
-    } else if (!isServiceabilityPincodeOnly) {
-      fpi.custom.setValue("isI18ModalOpen", true);
-    } else {
-      fpi.custom.setValue("isServiceabilityModalOpen", true);
+  const getGuestPincode = useCallback(
+    (pincodeOverride) => {
+      const currentAddress = getEffectiveSelectedAddress();
+      return String(
+        pincodeOverride ||
+          currentAddress?.area_code ||
+          currentAddress?.pincode ||
+          (pincodeDetails?.locality === "pincode" ? pincodeDetails.localityValue : "") ||
+          locationDetails?.pincode ||
+          ""
+      ).trim();
+    },
+    [
+      fpi,
+      selectedAddress,
+      restoredAddress,
+      pincodeDetails?.localityValue,
+    pincodeDetails?.locality,
+      pincodeDetails?.locality,
+      locationDetails?.pincode,
+    ]
+  );
+
+  const deliveryLocationReady =
+    hasRequiredAddressLocation(countryDetails, getEffectiveSelectedAddress()) ||
+    hasRequiredAddressLocation(countryDetails, locationDetails);
+  const deliveryLocationKey = JSON.stringify([
+    countryDetails?.iso2,
+    countryDetails?.fields?.serviceability_fields,
+    locationDetails,
+    selectedAddress,
+  ]);
+
+  function openGuestAddressFormLocal(pincodeOverride, prefillAddress) {
+    const pincodeToUse = getGuestPincode(pincodeOverride);
+    setIsAddressModalOpen(false);
+    setIsPincodeModalOpen(false);
+    setIsAddAddressModalOpen(true);
+
+    // Guest already has a complete saved address (e.g. Change on cart): open the same
+    // address form pre-filled and in edit mode so Save runs updateAddress.
+    if (
+      prefillAddress &&
+      isGuestSelectedAddressReadyForCheckout(prefillAddress)
+    ) {
+      setIsNewAddress(false);
+      setEditingAddressId(prefillAddress.id);
+      setAddressFormItem({ ...prefillAddress });
+
+      const pc = String(
+        prefillAddress.area_code || prefillAddress.pincode || pincodeToUse || ""
+      ).trim();
+      if (
+        pc &&
+        (!String(prefillAddress.city || "").trim() ||
+          !String(prefillAddress.state || "").trim())
+      ) {
+        getLocality("pincode", pc)
+          .then((locality) => {
+            if (!locality?.showError && (locality?.city || locality?.state)) {
+              setAddressFormItem((prev) => {
+                if (
+                  !prev?.id ||
+                  String(prev.id) !== String(prefillAddress.id)
+                ) {
+                  return prev;
+                }
+                return {
+                  ...prev,
+                  ...(locality.city && !prev?.city
+                    ? { city: locality.city }
+                    : {}),
+                  ...(locality.state && !prev?.state
+                    ? { state: locality.state }
+                    : {}),
+                  ...(locality.country && !prev?.country
+                    ? { country: locality.country }
+                    : {}),
+                };
+              });
+            }
+          })
+          .catch(() => {});
+      }
+      return;
     }
-    // else {
-    //   setIsPincodeModalOpen(true);
-    // }
+
+    const effectiveAddress = getEffectiveSelectedAddress();
+    // The storefront country can change after the delivery location was
+    // chosen. That location's region fields and postcode belong to the old
+    // country, so the form for the new country must not start from them.
+    const currentLocationDetails = readLocationDetails(fpi, locationDetails);
+    const isOtherCountry = (address) =>
+      Boolean(address) &&
+      !isDeliveryLocationInCountry(
+        address,
+        countryDetails,
+        currentLocationDetails
+      );
+    const isEffectiveOtherCountry = isOtherCountry(effectiveAddress);
+    const isPrefillOtherCountry = isOtherCountry(prefillAddress);
+    const stalePincodes = new Set(
+      [
+        ...(isEffectiveOtherCountry
+          ? [effectiveAddress.area_code, effectiveAddress.pincode]
+          : []),
+        ...(isPrefillOtherCountry
+          ? [prefillAddress.area_code, prefillAddress.pincode]
+          : []),
+        ...(currentLocationDetails?.country_iso_code &&
+        countryDetails?.iso2 &&
+        String(currentLocationDetails.country_iso_code).toUpperCase() !==
+          String(countryDetails.iso2).toUpperCase()
+          ? [currentLocationDetails.pincode, currentLocationDetails.area_code]
+          : []),
+      ]
+        .map((value) => String(value ?? "").trim())
+        .filter(Boolean)
+    );
+    const seedPincode =
+      (isEffectiveOtherCountry || isPrefillOtherCountry) &&
+      stalePincodes.has(pincodeToUse)
+        ? ""
+        : pincodeToUse;
+    // A guest completes their own delivery location here, so it is kept even
+    // without a map (unlike Add New Address, which starts empty).
+    let draft;
+    if (prefillAddress) {
+      draft = isPrefillOtherCountry
+        ? getDeliveryDraftContact(prefillAddress) || {}
+        : prefillAddress;
+    } else if (isEffectiveOtherCountry) {
+      draft = getDeliveryDraftContact(effectiveAddress) || {};
+    } else {
+      draft = needsDeliveryAddress(effectiveAddress)
+        ? effectiveAddress
+        : getNewAddressLocationDraft(effectiveAddress, defaultAddressItem) ||
+          {};
+    }
+    const { id: draftId, ...draftFields } = draft;
+    const initialDraft = {
+      ...draftFields,
+      ...(seedPincode ? { area_code: seedPincode, pincode: seedPincode } : {}),
+    };
+
+    setIsNewAddress(true);
+    setEditingAddressId(null);
+    setAddressFormItem(initialDraft);
+
+    if (seedPincode) {
+      getLocality("pincode", seedPincode)
+        .then((locality) => {
+          if (!locality?.showError && (locality?.city || locality?.state)) {
+            setAddressFormItem((prev) => {
+              if (prev?.area_code === seedPincode && !prev?.city) {
+                return {
+                  ...prev,
+                  ...(locality.city ? { city: locality.city } : {}),
+                  ...(locality.state ? { state: locality.state } : {}),
+                  ...(locality.country ? { country: locality.country } : {}),
+                };
+              }
+              return prev;
+            });
+          }
+        })
+        .catch(() => {
+          // Form is already open with pincode — locality failure is non-fatal.
+        });
+    }
+  }
+
+  const openGuestAddressForm = (pincodeOverride, prefillAddress) => {
+    if (!isDeliveryModalHost) {
+      const pincodeToUse = getGuestPincode(pincodeOverride);
+      pushCartDeliveryModalIntent(fpi, "OPEN_GUEST_ADDRESS_FORM", {
+        pincode: pincodeToUse || undefined,
+        prefillAddress: prefillAddress || undefined,
+      });
+      return;
+    }
+    openGuestAddressFormLocal(pincodeOverride, prefillAddress);
+  };
+
+  /**
+   * Pincode / location entry for cart (guest + logged-in).
+   * Always opens the global "Deliver to" {@link LocationModal} (Places + use current
+   * location when header map is on; ServiceabilityInputs + Apply when maps are off).
+   * Never opens the cart "Delivery Pincode" CHECK modal for this entry.
+   */
+  function openPincodeEntryModal({
+    fromGuestCheckout: _fromGuestCheckout = false,
+  } = {}) {
+    if (!isDeliveryModalHost) {
+      pushCartDeliveryModalIntent(fpi, "OPEN_PINCODE_MODAL", {
+        fromGuestCheckout: Boolean(_fromGuestCheckout),
+      });
+      return;
+    }
+
+    setIsAddressModalOpen(false);
+    setIsAddAddressModalOpen(false);
+    setIsPincodeModalOpen(false);
+    const shouldContinueGuestFlow =
+      continueAddressFlowAfterLocation && !isLoggedIn;
+    setIsGuestCheckoutInitiated(shouldContinueGuestFlow);
+    pendingGuestAddressFormOpenRef.current = shouldContinueGuestFlow;
+    pendingLoggedInAddressModalOpenRef.current =
+      continueAddressFlowAfterLocation && isLoggedIn;
+    if (continueAddressFlowAfterLocation) {
+      previousGuestPincodeRef.current = getGuestPincode();
+    }
+
+    fetchAddresses().catch(() => {});
+    fpi.custom.setValue("isServiceabilityModalOpen", true);
+  }
+
+  function requestOpenPincodeModalForGuest(fromGuestCheckout = false) {
+    openPincodeEntryModal({ fromGuestCheckout });
+  }
+
+  function requestOpenAddressModal() {
+    if (!isDeliveryModalHost) {
+      pushCartDeliveryModalIntent(fpi, "OPEN_ADDRESS_MODAL");
+      return;
+    }
+    setIsAddressModalOpen(true);
+    setIsPincodeModalOpen(false);
+    setIsAddAddressModalOpen(false);
+  }
+
+  function handleButtonClick() {
+    const currentAddress = getEffectiveSelectedAddress();
+    if (needsDeliveryAddress(currentAddress)) {
+      openGuestAddressForm(getGuestPincode(), currentAddress);
+      return;
+    }
+    if (isLoggedIn) {
+      const pincodeToUse = getGuestPincode();
+      if (!pincodeToUse && !deliveryLocationReady) {
+        openPincodeEntryModal({ fromGuestCheckout: false });
+        return;
+      }
+      if (!allAddress?.length) {
+        if (!isDeliveryModalHost) {
+          pushCartDeliveryModalIntent(fpi, "OPEN_ADD_ADDRESS_MODAL");
+          return;
+        }
+        resetAddressFlowState();
+        setIsAddressModalOpen(false);
+        setIsAddAddressModalOpen(true);
+        return;
+      }
+      requestOpenAddressModal();
+      return;
+    }
+
+    const effectiveAddress = getEffectiveSelectedAddress();
+    const hasFullAddress =
+      isGuestSelectedAddressReadyForCheckout(effectiveAddress);
+    const pincodeToUse = getGuestPincode();
+
+    if (hasFullAddress) {
+      openGuestAddressForm(pincodeToUse, effectiveAddress);
+      return;
+    }
+
+    if (pincodeToUse || deliveryLocationReady) {
+      openGuestAddressForm(pincodeToUse);
+      return;
+    }
+
+    requestOpenPincodeModalForGuest();
   }
   function handleAddButtonClick() {
     resetAddressFlowState();
@@ -522,53 +945,324 @@ const useCartDeliveryLocation = ({ fpi }) => {
     setIsAddAddressModalOpen(true);
   }
 
-  function closeModal() {
+  function closeModalLocal() {
     setIsAddressModalOpen(false);
     setIsPincodeModalOpen(false);
     setIsAddAddressModalOpen(false);
     setError(null);
+    setIsGuestCheckoutInitiated(false);
+    pendingGuestAddressFormOpenRef.current = false;
+    pendingLoggedInAddressModalOpenRef.current = false;
     resetAddressFlowState();
+  }
+
+  function closeModal() {
+    if (!isDeliveryModalHost) {
+      pushCartDeliveryModalIntent(fpi, "CLOSE_ALL_MODALS");
+      return;
+    }
+    closeModalLocal();
   }
 
   function handleBackFromAddAddress() {
     setIsAddAddressModalOpen(false);
     setIsAddressModalOpen(true);
   }
-  function gotoCheckout(id) {
-    if (cart_items?.id && id) {
-      navigate(
-        `/cart/checkout?id=${cart_items?.id ?? ""}&address_id=${id ?? ""}`
-      );
-    } else {
-      navigate("/cart/bag");
+  async function gotoCheckout(id) {
+    const quantityError = await validateCheckoutQuantity(fpi);
+    if (quantityError) {
+      showSnackbar(quantityError, "error");
+      return false;
     }
+    if (!cart_items?.id || !id) {
+      showSnackbar(
+        t("resource.cart.select_address_to_checkout") ||
+          "Add a delivery address on the cart page to continue.",
+        "error"
+      );
+      navigate("/cart/bag");
+      // The existing fallback also navigates away, so the minicart may close.
+      return true;
+    }
+    setIsGuestCheckoutInitiated(false);
+    pendingGuestAddressFormOpenRef.current = false;
+    const params = new URLSearchParams({
+      id: cart_items.id,
+      address_id: id,
+    });
+    if (buyNow) params.set("buy_now", "true");
+    navigate(`/cart/checkout?${params.toString()}`, {
+      state: {
+        autoNaviagtedFromCart: true,
+        addrId: id,
+      },
+    });
+    return true;
   }
 
-  const handlePincodeSubmit = ({ posttype, pincode }) => {
+  function gotoCheckoutForAddressConfirmation() {
+    if (!cart_items?.id) {
+      navigate("/cart/bag");
+      return;
+    }
+    const params = new URLSearchParams({
+      id: cart_items.id,
+      confirm_address: "true",
+    });
+    if (buyNow) params.set("buy_now", "true");
+    setIsGuestCheckoutInitiated(false);
+    pendingGuestAddressFormOpenRef.current = false;
+    navigate(`/cart/checkout?${params.toString()}`);
+  }
+
+  useEffect(() => {
+    if (!isDeliveryModalHost) return;
+    const intent = customValues?.[CART_DELIVERY_MODAL_INTENT_KEY];
+    if (!intent || typeof intent.id !== "number") return;
+    if (intent.id === lastProcessedModalIntentIdRef.current) return;
+    lastProcessedModalIntentIdRef.current = intent.id;
+    fpi.custom.setValue(CART_DELIVERY_MODAL_INTENT_KEY, null);
+
+    switch (intent.action) {
+      case "OPEN_GUEST_ADDRESS_FORM":
+        openGuestAddressFormLocal(intent.pincode, intent.prefillAddress);
+        break;
+      case "OPEN_PINCODE_MODAL":
+        openPincodeEntryModal({
+          fromGuestCheckout: Boolean(intent.fromGuestCheckout),
+        });
+        break;
+      case "OPEN_ADDRESS_MODAL":
+        setIsAddressModalOpen(true);
+        setIsPincodeModalOpen(false);
+        setIsAddAddressModalOpen(false);
+        break;
+      case "OPEN_ADD_ADDRESS_MODAL":
+        resetAddressFlowState();
+        setIsAddressModalOpen(false);
+        setIsAddAddressModalOpen(true);
+        break;
+      case "CLOSE_ALL_MODALS":
+        closeModalLocal();
+        break;
+      default:
+        break;
+    }
+  }, [
+    customValues?.[CART_DELIVERY_MODAL_INTENT_KEY],
+    isDeliveryModalHost,
+    fpi,
+  ]);
+
+  // Minicart-only guest flow: CHECK or Continue as guest → Deliver to → Apply
+  // → full address form. The cart page keeps its existing flow.
+  useEffect(() => {
+    if (isLoggedIn) return;
+
+    const isGlobalLocationModalOpen =
+      !!customValues?.isServiceabilityModalOpen ||
+      !!customValues?.isI18ModalOpen;
+
+    if (isGlobalLocationModalOpen) {
+      wasGlobalLocationModalOpen.current = true;
+      return;
+    }
+
+    if (!isGuestCheckoutInitiated) {
+      wasGlobalLocationModalOpen.current = false;
+      return;
+    }
+
+    // Open full address form only after location modal closes post guest checkout click.
+    if (!wasGlobalLocationModalOpen.current) {
+      return;
+    }
+
+    if (!pendingGuestAddressFormOpenRef.current) {
+      return;
+    }
+
+    const pincodeToUse = getGuestPincode();
+    if (!pincodeToUse && !deliveryLocationReady) {
+      setIsGuestCheckoutInitiated(false);
+      pendingGuestAddressFormOpenRef.current = false;
+      wasGlobalLocationModalOpen.current = false;
+      return;
+    }
+
+    previousGuestPincodeRef.current = pincodeToUse;
+    openGuestAddressForm(pincodeToUse);
+    pendingGuestAddressFormOpenRef.current = false;
+    wasGlobalLocationModalOpen.current = false;
+  }, [
+    isGuestCheckoutInitiated,
+    isLoggedIn,
+    customValues?.isServiceabilityModalOpen,
+    customValues?.isI18ModalOpen,
+    selectedAddress?.area_code,
+    selectedAddress?.pincode,
+    selectedAddress?.geo_location,
+    pincodeDetails?.localityValue,
+    pincodeDetails?.locality,
+    locationDetails?.pincode,
+    deliveryLocationKey,
+  ]);
+
+  // Logged-in location flow: Deliver to → pincode/location Apply → saved
+  // address selection, or the full address form when there are no saved addresses.
+  useEffect(() => {
+    if (!isLoggedIn || !pendingLoggedInAddressModalOpenRef.current) return;
+
+    const isGlobalLocationModalOpen =
+      !!customValues?.isServiceabilityModalOpen ||
+      !!customValues?.isI18ModalOpen;
+
+    if (isGlobalLocationModalOpen) {
+      wasGlobalLocationModalOpen.current = true;
+      return;
+    }
+
+    if (!wasGlobalLocationModalOpen.current || isAddressLoading) return;
+
+    const pincodeToUse = getGuestPincode();
+    if (!pincodeToUse && !deliveryLocationReady) {
+      pendingLoggedInAddressModalOpenRef.current = false;
+      wasGlobalLocationModalOpen.current = false;
+      return;
+    }
+
+    pendingLoggedInAddressModalOpenRef.current = false;
+    wasGlobalLocationModalOpen.current = false;
+
+    if (allAddress?.length) {
+      requestOpenAddressModal();
+      return;
+    }
+
+    resetAddressFlowState();
+    setIsAddressModalOpen(false);
+    setIsAddAddressModalOpen(true);
+  }, [
+    isLoggedIn,
+    isAddressLoading,
+    allAddress?.length,
+    customValues?.isServiceabilityModalOpen,
+    customValues?.isI18ModalOpen,
+    deliveryLocationKey,
+  ]);
+
+  useEffect(() => {
+    if (!isGuestCheckoutInitiated || isLoggedIn) {
+      return;
+    }
+
+    const isGlobalLocationModalOpen =
+      !!customValues?.isServiceabilityModalOpen ||
+      !!customValues?.isI18ModalOpen;
+    if (isGlobalLocationModalOpen || isAddAddressModalOpen) {
+      return;
+    }
+
+    const latestKnownPincode =
+      selectedAddress?.area_code ||
+      selectedAddress?.pincode ||
+      (pincodeDetails?.locality === "pincode" ? pincodeDetails.localityValue : "") ||
+      locationDetails?.pincode ||
+      "";
+
+    if (
+      latestKnownPincode &&
+      latestKnownPincode !== previousGuestPincodeRef.current
+    ) {
+      previousGuestPincodeRef.current = latestKnownPincode;
+      openGuestAddressForm();
+      pendingGuestAddressFormOpenRef.current = false;
+    }
+  }, [
+    isGuestCheckoutInitiated,
+    isLoggedIn,
+    isAddAddressModalOpen,
+    customValues?.isServiceabilityModalOpen,
+    customValues?.isI18ModalOpen,
+    selectedAddress?.area_code,
+    selectedAddress?.pincode,
+    pincodeDetails?.localityValue,
+    pincodeDetails?.locality,
+    locationDetails?.pincode,
+  ]);
+
+  // Guest: serviceability "Apply" on cart (header modal) → open Add New Address on cart.
+  useEffect(() => {
+    if (isLoggedIn) return;
+    if (!customValues?.guestOpenAddAddressAfterPincode) return;
+
+    const onCartBag =
+      routerLocation.pathname === "/cart/bag" ||
+      routerLocation.pathname === "/cart/bag/";
+    if (!onCartBag) {
+      fpi.custom.setValue("guestOpenAddAddressAfterPincode", false);
+      return;
+    }
+
+    fpi.custom.setValue("guestOpenAddAddressAfterPincode", false);
+
+    const pc =
+      selectedAddress?.area_code ||
+      selectedAddress?.pincode ||
+      locationDetails?.pincode ||
+      "";
+    if (!pc && !deliveryLocationReady) return;
+
+    openGuestAddressForm(pc);
+  }, [
+    customValues?.guestOpenAddAddressAfterPincode,
+    isLoggedIn,
+    routerLocation.pathname,
+    selectedAddress?.area_code,
+    selectedAddress?.pincode,
+    locationDetails?.pincode,
+    deliveryLocationKey,
+  ]);
+
+  const handlePincodeSubmit = async (data) => {
+    const pincode = data?.pincode ?? data?.posttype;
+    if (!pincode) {
+      return;
+    }
+    const pincodeStr = pincode.toString();
     const deliveryPayload = {
       locality: "pincode",
-      localityValue: pincode?.toString(),
+      localityValue: pincodeStr,
     };
-    fpi
-      .executeGQL(LOCALITY, deliveryPayload)
-      .then((res) => {
-        if (res.errors) {
-          throw res?.errors?.[0];
-        }
-        const payload = {
-          buyNow,
-          includeAllItems: true,
-          includeCodCharges: true,
-          includeBreakup: true,
-          areaCode: pincode.toString(),
-        };
-        fpi.executeGQL(CART_DETAILS, payload);
-        closeModal();
-        return res?.data?.locality;
-      })
-      .catch((err) => {
-        setError({ message: err.message });
+    try {
+      const res = await fpi.executeGQL(LOCALITY, deliveryPayload);
+      if (res.errors) {
+        throw res?.errors?.[0];
+      }
+      const payload = {
+        buyNow,
+        includeAllItems: true,
+        includeCodCharges: true,
+        includeBreakup: true,
+        areaCode: pincodeStr,
+      };
+      await fpi.executeGQL(CART_DETAILS, payload);
+      await updatedSelectedAddress({
+        area_code: pincodeStr,
+        pincode: pincodeStr,
       });
+
+      if (!isLoggedIn) {
+        // Guest: pincode Apply success → Add New Address (then checkout on save; see addAddressCaller).
+        openGuestAddressForm(pincodeStr);
+      } else {
+        setIsPincodeModalOpen(false);
+        setError(null);
+        setIsAddressModalOpen(true);
+      }
+    } catch (err) {
+      setError({ message: err?.message || String(err) });
+    }
   };
 
   function getFormattedAddress(addrs) {
@@ -584,9 +1278,28 @@ const useCartDeliveryLocation = ({ fpi }) => {
     return addressParts.filter(Boolean).join(", ");
   }
 
+  function sameAddressId(a, b) {
+    if (a == null || b == null) return false;
+    return String(a) === String(b);
+  }
+
+  function getEffectiveSelectedAddress() {
+    return readDeliveryAddress(
+      fpi,
+      getEffectiveDeliveryAddress(selectedAddress, restoredAddress)
+    );
+  }
+
   // Function to apply address without navigating to checkout
   const applyAddressToCart = useCallback(
-    async (address, shouldNavigate = false) => {
+    async (address, shouldNavigate = false, automatic = false) => {
+      const customerBefore = getDeliveryCustomerIdentity(fpi);
+      const selectionBefore = readDeliveryAddress(fpi, selectedAddress);
+      if (automatic && needsDeliveryAddress(selectionBefore)) return false;
+      const selectionKey = getDeliverySelectionKey(selectionBefore);
+      const selectionChanged = () =>
+        selectionKey !==
+        getDeliverySelectionKey(readDeliveryAddress(fpi, selectedAddress));
       if (!cart_items?.id || !address?.id) {
         return false;
       }
@@ -603,37 +1316,89 @@ const useCartDeliveryLocation = ({ fpi }) => {
       };
 
       try {
-        const res = await fpi.executeGQL(SELECT_ADDRESS, payload);
-        if (res?.data?.selectAddress?.is_valid) {
-          // Update selected address to display full address in "Deliver To"
-          await updatedSelectedAddress(address);
-          setSelectedAddressId(addrId);
-          setAddrError(null);
-          if (shouldNavigate) {
-            gotoCheckout(addrId);
+        if (customerBefore !== "guest") {
+          const addresses = await loadCustomerDeliveryAddresses(fpi);
+          if (
+            getDeliveryCustomerIdentity(fpi) !== customerBefore ||
+            selectionChanged()
+          )
+            return false;
+          if (!ownsDeliveryAddress(addresses, addrId)) {
+            if (!automatic)
+              showSnackbar(
+                t("resource.common.address.choose_account_address"),
+                "error"
+              );
+            return false;
           }
-          return true;
-        } else {
-          // Even if address is not serviceable, still update the selected address
-          // so user can stay on cart page and select/delete items
-          await updatedSelectedAddress(address);
-          setSelectedAddressId(addrId);
-          // Commented out error display for now
-          // const errMsg =
-          //   translateDynamicLabel(res?.data?.selectAddress?.message, t) ||
-          //   t("resource.common.address.address_selection_failure");
-          // setAddrError({ id: addrId, message: errMsg });
-          // showSnackbar(translateDynamicLabel(errMsg, t), "error");
-          // Don't navigate even if shouldNavigate is true - stay on cart page
-          return true; // Return true to allow modal to close
         }
+        const res = await fpi.executeGQL(SELECT_ADDRESS, payload);
+        // A newer map/saved-address selection wins over this older request.
+        if (
+          selectionChanged() ||
+          getDeliveryCustomerIdentity(fpi) !== customerBefore
+        )
+          return false;
+        const isValid = Boolean(res?.data?.selectAddress?.is_valid);
+        const serviceabilityMessage =
+          translateDynamicLabel(res?.data?.selectAddress?.message, t) ||
+          t("resource.common.address.not_serviceable") ||
+          "This address is not serviceable for your cart.";
+
+        if (!isValid) {
+          setSelectedAddressId(addrId);
+          setAddrError({ id: addrId, message: serviceabilityMessage });
+          showSnackbar(serviceabilityMessage, "error");
+          return false;
+        }
+
+        setSelectedAddressId(addrId);
+        setAddrError(null);
+
+        const response = await updatedSelectedAddress(address, {
+          canApply: () => getDeliveryCustomerIdentity(fpi) === customerBefore,
+        });
+        if (!response || getDeliveryCustomerIdentity(fpi) !== customerBefore)
+          return false;
+        await onAddressApplied(addrId);
+        const latestAddress = readDeliveryAddress(fpi, address);
+        if (
+          !sameAddressId(latestAddress?.id, addrId) ||
+          getDeliveryCustomerIdentity(fpi) !== customerBefore
+        )
+          return false;
+        if (shouldNavigate) return await gotoCheckout(addrId);
+        return true;
       } catch (error) {
-        // Error handling is done above, just return false
-        // User will see error message from the API response
+        if (
+          selectionChanged() ||
+          getDeliveryCustomerIdentity(fpi) !== customerBefore
+        )
+          return false;
+        if (error?.code === "ADDRESS_LOAD_FAILED") {
+          showSnackbar(
+            t("resource.common.address.address_load_failure"),
+            "error"
+          );
+          return false;
+        }
+        setSelectedAddressId(addrId);
+        setAddrError({
+          id: addrId,
+          message:
+            error?.message ||
+            t("resource.common.address.address_selection_failure"),
+        });
+        showSnackbar(
+          error?.message ||
+            t("resource.common.address.address_selection_failure"),
+          "error"
+        );
         return false;
       }
     },
     [
+      selectedAddress,
       cart_items?.id,
       buyNow,
       fpi,
@@ -643,8 +1408,244 @@ const useCartDeliveryLocation = ({ fpi }) => {
       showSnackbar,
       t,
       gotoCheckout,
+      onAddressApplied,
     ]
   );
+
+  // Guest address IDs are not customer-owned merely because they survive in
+  // the cart/store. Refresh the account list on each authenticated cart mount.
+  useEffect(() => {
+    if (!isLoggedIn || !userDetails?.user_id || !cart_items?.id)
+      return undefined;
+    const identity = getDeliveryCustomerIdentity(fpi);
+    let active = true;
+    loadCustomerDeliveryAddresses(fpi)
+      .then((addresses) => {
+        if (!active || getDeliveryCustomerIdentity(fpi) !== identity) return;
+        const current = readDeliveryAddress(fpi);
+        if (current?.id && !ownsDeliveryAddress(addresses, current.id)) {
+          clearDeliveryAddressId(fpi, current);
+          setSelectedAddressId("");
+          setHasAutoAppliedAddress(false);
+          hasPincodeMatchedRef.current = false;
+          lastMatchedPincodeRef.current = "";
+          lastGuestCartAreaSyncKey.current = "";
+        }
+      })
+      .catch(() => {
+        // Checkout retries this check and displays a relevant loading error.
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    fpi,
+    isLoggedIn,
+    userDetails?.user_id,
+    cart_items?.id,
+    selectedAddress?.id,
+  ]);
+
+  async function handleGuestCheckoutClick() {
+    try {
+      // Ignored after a header country switch: it belongs to the old country.
+      const cartAddressId = getCartAddressIdForCountry(fpi, cart_items);
+      const currentAddress = getEffectiveSelectedAddress();
+      if (currentAddress && !currentAddress.id) {
+        gotoCheckoutForAddressConfirmation();
+        return true;
+      }
+      // Minicart-only guard: checkout itself cannot collect or edit a missing
+      // mobile number, so return the guest to the prefilled address form first.
+      if (continueAddressFlowAfterLocation && !isLoggedIn) {
+        const effectiveMiniCartAddress = getEffectiveSelectedAddress();
+        const checkoutAddressId =
+          cartAddressId || selectedAddressId || effectiveMiniCartAddress?.id;
+        const miniCartAddress =
+          effectiveMiniCartAddress ||
+          allAddress?.find((address) =>
+            sameAddressId(address?.id, checkoutAddressId)
+          ) ||
+          (isGuestSelectedAddressReadyForCheckout(addressFormItem)
+            ? addressFormItem
+            : null);
+
+        if (
+          isGuestSelectedAddressReadyForCheckout(miniCartAddress) &&
+          !hasAddressMobileNumber(miniCartAddress)
+        ) {
+          const pincodeToUse = String(
+            miniCartAddress.area_code || miniCartAddress.pincode || ""
+          ).trim();
+          setIsGuestCheckoutInitiated(false);
+          pendingGuestAddressFormOpenRef.current = false;
+          openGuestAddressForm(pincodeToUse, miniCartAddress);
+          return false;
+        }
+      }
+
+      if (cart_items?.id && cartAddressId) {
+        if (
+          currentAddress?.id &&
+          !sameAddressId(currentAddress.id, cartAddressId)
+        ) {
+          return applyAddressToCart(currentAddress, true);
+        }
+        return gotoCheckout(cartAddressId);
+      }
+
+      const effectiveAddress = getEffectiveSelectedAddress();
+
+      if (isGuestSelectedAddressReadyForCheckout(effectiveAddress)) {
+        const addrId = effectiveAddress.id;
+        if (sameAddressId(cartAddressId, addrId)) {
+          return gotoCheckout(cartAddressId);
+        }
+        return gotoCheckout(addrId);
+      }
+
+      const pincodeToUse = getGuestPincode();
+      if (pincodeToUse || deliveryLocationReady) {
+        gotoCheckoutForAddressConfirmation();
+        return true;
+      }
+
+      requestOpenPincodeModalForGuest(true);
+      return false;
+    } catch (_error) {
+      const fallbackPincode = getGuestPincode();
+      if (fallbackPincode || deliveryLocationReady) {
+        gotoCheckoutForAddressConfirmation();
+        return true;
+      }
+      requestOpenPincodeModalForGuest(true);
+      return false;
+    }
+  }
+
+  /**
+   * Resolves the checkout destination for the cart CTA.
+   *
+   * Mirrors the contract of `handleGuestCheckoutClick`: resolves `true` only
+   * when the user was navigated away, and `false` when the flow stays on the
+   * page to collect a pincode or address. Callers hosted inside a dismissable
+   * surface (the minicart) must not close that surface on `false`, otherwise
+   * the modal host unmounts along with the form the user still has to fill.
+   */
+  async function handleCartCheckoutClick() {
+    if (!cart_items?.id) {
+      navigate("/cart/bag");
+      return true;
+    }
+
+    let currentAddress = getEffectiveSelectedAddress();
+    let customerAddresses = allAddress;
+    if (currentAddress && !currentAddress.id) {
+      gotoCheckoutForAddressConfirmation();
+      return true;
+    }
+    // After a header country switch the cart's stored address and any saved
+    // address abroad belong to the previous country.
+    const cartAddressId = getCartAddressIdForCountry(fpi, cart_items);
+    const switchedCountryIso = getHeaderCountrySwitch(fpi);
+
+    if (isLoggedIn) {
+      const identity = getDeliveryCustomerIdentity(fpi);
+      const selectionKey = getDeliverySelectionKey(currentAddress);
+      let addresses;
+      try {
+        addresses = await loadCustomerDeliveryAddresses(fpi);
+        customerAddresses = addresses;
+      } catch {
+        if (getDeliveryCustomerIdentity(fpi) === identity)
+          showSnackbar(
+            t("resource.common.address.address_load_failure"),
+            "error"
+          );
+        return false;
+      }
+      if (getDeliveryCustomerIdentity(fpi) !== identity) return false;
+      currentAddress = getEffectiveSelectedAddress();
+      if (
+        currentAddress?.id &&
+        selectionKey !== getDeliverySelectionKey(currentAddress)
+      )
+        return false;
+      const foreignSelection =
+        currentAddress?.id &&
+        !ownsDeliveryAddress(addresses, currentAddress.id);
+      const foreignCartAddress =
+        cartAddressId && !ownsDeliveryAddress(addresses, cartAddressId);
+      if (
+        foreignSelection ||
+        (foreignCartAddress && !currentAddress?.id) ||
+        (currentAddress && !currentAddress.id)
+      ) {
+        if (foreignSelection) clearDeliveryAddressId(fpi, currentAddress);
+        gotoCheckoutForAddressConfirmation();
+        return true;
+      }
+    }
+
+    if (cartAddressId) {
+      if (
+        currentAddress?.id &&
+        !sameAddressId(currentAddress.id, cartAddressId)
+      ) {
+        return applyAddressToCart(currentAddress, true);
+      }
+      return gotoCheckout(cartAddressId);
+    }
+
+    if (!isLoggedIn) {
+      return handleGuestCheckoutClick();
+    }
+
+    const eligibleAddresses = switchedCountryIso
+      ? customerAddresses.filter(
+          (address) => getAddressCountryIso(address) === switchedCountryIso
+        )
+      : customerAddresses;
+    const resolvedId =
+      currentAddress?.id ||
+      (ownsDeliveryAddress(eligibleAddresses, selectedAddressId)
+        ? selectedAddressId
+        : "") ||
+      eligibleAddresses.find((address) => address?.is_default_address)?.id ||
+      eligibleAddresses[0]?.id ||
+      "";
+
+    if (!resolvedId) {
+      const pincodeToUse = getGuestPincode();
+      if (!pincodeToUse && !deliveryLocationReady) {
+        openPincodeEntryModal({ fromGuestCheckout: false });
+        return false;
+      }
+      gotoCheckoutForAddressConfirmation();
+      return true;
+    }
+
+    const addrObj = customerAddresses.find((address) =>
+      sameAddressId(address.id, resolvedId)
+    );
+
+    if (!addrObj) {
+      if (!customerAddresses.length) {
+        if (!isDeliveryModalHost) {
+          pushCartDeliveryModalIntent(fpi, "OPEN_ADD_ADDRESS_MODAL");
+          return false;
+        }
+        resetAddressFlowState();
+        setIsAddressModalOpen(false);
+        setIsAddAddressModalOpen(true);
+        return false;
+      }
+      requestOpenAddressModal();
+      return false;
+    }
+
+    return applyAddressToCart(addrObj, true);
+  }
 
   // Reset auto-apply flag when user logs out
   useEffect(() => {
@@ -703,9 +1704,35 @@ const useCartDeliveryLocation = ({ fpi }) => {
       return;
     }
 
-    // Only run if no address is currently selected
-    // If there's a selected address, don't override it
-    if (selectedAddress) {
+    // Synchronously read localStorage as a guard against the React hydration
+    // race: on page refresh, selectedAddress (fpi store subscription) and
+    // restoredAddress (useLocalStorage state) can both be null during the
+    // initial effect flush even though localStorage already has the user's
+    // address. Without this check the effect would incorrectly auto-apply the
+    // default address before the store/state have settled.
+    let lsAddressGuard = null;
+    try {
+      if (typeof localStorage !== "undefined") {
+        const raw = localStorage.getItem("selectedAddress");
+        if (raw && raw !== "null") lsAddressGuard = JSON.parse(raw);
+      }
+    } catch {
+      lsAddressGuard = null;
+    }
+
+    const restoredAddressExists =
+      restoredAddress?.id &&
+      allAddress.some((addr) => sameAddressId(addr?.id, restoredAddress.id));
+    const hasCurrentSelectedAddress =
+      Boolean(selectedAddress) ||
+      Boolean(restoredAddressExists) ||
+      Boolean(restoredAddress && !restoredAddress.id) ||
+      Boolean(lsAddressGuard);
+
+    // Only run if no address is currently selected.
+    // On refresh, selectedAddress may not be hydrated yet, so keep a valid
+    // restored address instead of replacing it with the default address.
+    if (hasCurrentSelectedAddress) {
       // Reset flag if address is set (user might have selected it)
       if (hasAutoAppliedAddress) {
         setHasAutoAppliedAddress(false);
@@ -720,8 +1747,18 @@ const useCartDeliveryLocation = ({ fpi }) => {
 
     // Find the address to use: default first, then most recently added (last in array)
     let addressToApply = null;
+    // After a header country switch only that country's default address is
+    // auto-applied; otherwise the cart stays without an address.
+    const switchedCountryIso = getHeaderCountrySwitch(fpi);
 
-    if (defaultAddress?.id) {
+    if (switchedCountryIso) {
+      addressToApply =
+        allAddress.find(
+          (addr) =>
+            addr?.is_default_address &&
+            getAddressCountryIso(addr) === switchedCountryIso
+        ) || null;
+    } else if (defaultAddress?.id) {
       // Use default address if available
       addressToApply = defaultAddress;
     } else if (allAddress?.length > 0) {
@@ -739,7 +1776,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
       let isMounted = true;
 
       // Apply address immediately and reset flag if it fails (e.g., cart not ready)
-      applyAddressToCart(addressToApply, false)
+      applyAddressToCart(addressToApply, false, true)
         .then((success) => {
           // Only update state if component is still mounted
           if (!isMounted) return;
@@ -769,6 +1806,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
     defaultAddress,
     locationDetails?.pincode,
     selectedAddress,
+    restoredAddress,
     hasAutoAppliedAddress,
     applyAddressToCart,
     cart_items?.id,
@@ -801,10 +1839,14 @@ const useCartDeliveryLocation = ({ fpi }) => {
       return;
     }
 
+    if (needsDeliveryAddress(getEffectiveSelectedAddress())) return;
+
     // Only run if pincode is entered (from PDP or elsewhere)
     // Also check selectedAddress?.area_code for pincode preserved via localStorage after login
     const currentPincode =
-      locationDetails?.pincode || selectedAddress?.area_code;
+      locationDetails?.pincode ||
+      selectedAddress?.area_code ||
+      selectedAddress?.pincode;
     if (!currentPincode) {
       // Reset flags when pincode is cleared
       hasPincodeMatchedRef.current = false;
@@ -830,12 +1872,17 @@ const useCartDeliveryLocation = ({ fpi }) => {
       if (selectedAddressId) {
         setSelectedAddressId("");
       }
+
       return;
     }
 
-    // Find addresses that match the pincode
+    // Find addresses that match the pincode (in the header-switched country only)
+    const switchedCountryIso = getHeaderCountrySwitch(fpi);
     const matchingAddresses = allAddress.filter(
-      (addr) => addr?.area_code?.toString() === currentPincode?.toString()
+      (addr) =>
+        addr?.area_code?.toString() === currentPincode?.toString() &&
+        (!switchedCountryIso ||
+          getAddressCountryIso(addr) === switchedCountryIso)
     );
 
     // Check if currently selected address (from global store) matches the pincode
@@ -864,8 +1911,9 @@ const useCartDeliveryLocation = ({ fpi }) => {
       if (selectedAddressId && !currentAddressMatchesPincode) {
         // Clear selected address to show only pincode
         setSelectedAddressId("");
-        // Clear selected address from global store
-        clearSelectedAddress?.();
+        if (!hasSelectedAddressDetails(selectedAddress)) {
+          clearSelectedAddress?.();
+        }
       }
 
       // Refetch cart with the pincode to ensure items are shown with correct serviceability
@@ -925,7 +1973,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
       // Use a flag to track if component is still mounted
       let isMounted = true;
 
-      applyAddressToCart(addressToApply, false)
+      applyAddressToCart(addressToApply, false, true)
         .then((success) => {
           if (!isMounted) return;
 
@@ -968,10 +2016,13 @@ const useCartDeliveryLocation = ({ fpi }) => {
     isAddressLoading,
     allAddress,
     locationDetails?.pincode,
+    selectedAddress?.geo_location,
     selectedAddress?.area_code,
+    selectedAddress?.pincode,
     applyAddressToCart,
     cart_items?.id,
     clearSelectedAddress,
+    fpi,
     selectedAddressId,
   ]);
 
@@ -1002,12 +2053,9 @@ const useCartDeliveryLocation = ({ fpi }) => {
     // Mark that user is selecting address to prevent sync effect from interfering
     isUserSelectingAddressRef.current = true;
 
-    // Pass true for shouldNavigate - if address is serviceable, navigate to checkout
-    // If address is not serviceable, applyAddressToCart will handle it and stay on cart page
-    applyAddressToCart(addressToApply, true)
+    // Same as checkout: apply delivery address to cart only; user taps Checkout separately.
+    applyAddressToCart(addressToApply, false)
       .then((success) => {
-        // Close modal - if address was serviceable, navigation already happened
-        // If not serviceable, user stays on cart page and can manage items
         if (success) {
           closeModal();
         }
@@ -1041,7 +2089,8 @@ const useCartDeliveryLocation = ({ fpi }) => {
       if (isEditing) {
         const success = res?.data?.updateAddress?.success;
         if (!success) {
-          const fieldErrors = res?.errors?.[0]?.extensions?.details?.field_errors;
+          const fieldErrors =
+            res?.errors?.[0]?.extensions?.details?.field_errors;
           if (!fieldErrors || Object.keys(fieldErrors).length === 0) {
             showSnackbar(
               res?.errors?.[0]?.message ??
@@ -1062,9 +2111,15 @@ const useCartDeliveryLocation = ({ fpi }) => {
         await fetchAddresses();
         setSelectedAddressId(updatedId);
         setIsAddAddressModalOpen(false);
-        setIsAddressModalOpen(true);
         setAddrError(null);
         resetAddressFlowState();
+
+        if (isLoggedIn) {
+          setIsAddressModalOpen(true);
+        } else {
+          setIsAddressModalOpen(false);
+          await applyAddressToCart({ ...payload, id: updatedId }, false);
+        }
         return { success: true };
       }
 
@@ -1092,17 +2147,19 @@ const useCartDeliveryLocation = ({ fpi }) => {
         is_default_address: Boolean(res?.data?.addAddress?.is_default_address),
       };
 
-      // Update global selectedAddress directly without calling SELECT_ADDRESS
-      // SELECT_ADDRESS requires the address to exist in the backend, but we just created it
-      // Just update the global state so checkout doesn't prompt for address again
-      await updatedSelectedAddress(newlySavedAddress);
-
-      // Fetch updated address list after updating global state
       await fetchAddresses();
-
       setSelectedAddressId(newId);
-      gotoCheckout(newId);
       setAddrError(null);
+      setIsAddAddressModalOpen(false);
+      setIsGuestCheckoutInitiated(false);
+      pendingGuestAddressFormOpenRef.current = false;
+
+      if (isLoggedIn) {
+        setIsAddressModalOpen(true);
+      }
+
+      // Apply address to cart but stay on cart page — user clicks "Continue as guest" to go to checkout.
+      await applyAddressToCart(newlySavedAddress, false);
       return { success: true };
     } catch (e) {
       // network/unknown error for both add & update
@@ -1124,14 +2181,7 @@ const useCartDeliveryLocation = ({ fpi }) => {
     // Fetch country details for the address being edited BEFORE opening the modal
     // This ensures the form schema uses the correct country's field structure from the start
     // Extract country ISO code from address - handle both object and string formats
-    let addressCountryIso = address?.country_iso_code;
-    if (!addressCountryIso && address?.country) {
-      // If country is an object, extract iso2; if it's a string, use it directly
-      addressCountryIso =
-        typeof address.country === "object"
-          ? address.country?.iso2 || address.country.meta?.country_code
-          : address.country;
-    }
+    const addressCountryIso = getAddressCountryIso(address);
 
     // Always fetch country details if we have a country ISO, even if it matches header country
     // This ensures we have the latest country details and clears any stale state
@@ -1147,15 +2197,17 @@ const useCartDeliveryLocation = ({ fpi }) => {
             { skipStoreUpdate: true }
           ); // Don't update global store, only use for form schema
 
-          if (response?.data?.country) {
+          if (!response?.errors?.length && response?.data?.country?.iso2 === addressCountryIso) {
             setEditingAddressCountryDetails(response.data.country);
           } else {
-            // If fetch fails, fall back to header country details
-            setEditingAddressCountryDetails(null);
+            // Keep the form closed when its country schema cannot be loaded.
+            showSnackbar(t("resource.common.error_message"), "error");
+            return;
           }
         } catch (error) {
-          // If fetch fails, fall back to header country details
-          setEditingAddressCountryDetails(null);
+          // Keep the form closed when its country schema cannot be loaded.
+          showSnackbar(t("resource.common.error_message"), "error");
+          return;
         }
       } else {
         // Address country matches header country - explicitly set to null to use header country details
@@ -1170,7 +2222,11 @@ const useCartDeliveryLocation = ({ fpi }) => {
     // This ensures formSchema is correct when the form renders
     setIsNewAddress(false);
     setEditingAddressId(address.id);
-    setAddressFormItem(address);
+    setAddressFormItem({
+      ...address,
+      country_phone_code: address.country_phone_code || address.country_code ||
+        findAddressCountry(countryCurrencies, getAddressCountryIso(address))?.phone_code,
+    });
     setIsAddressModalOpen(true);
     setIsAddAddressModalOpen(true);
   };
@@ -1266,13 +2322,44 @@ const useCartDeliveryLocation = ({ fpi }) => {
     deliveryLocationInfo,
   ]);
 
+  const resolvedPincodeForDisplay = useMemo(() => {
+    const fromSel =
+      selectedAddress?.area_code || selectedAddress?.pincode || "";
+    const fromRestore =
+      restoredAddress?.area_code || restoredAddress?.pincode || "";
+    const displayValue = String(
+      fromSel ||
+        fromRestore ||
+        (pincodeDetails?.locality === "pincode" ? pincodeDetails.localityValue : "") ||
+        locationDetails?.pincode ||
+        ""
+    ).trim();
+    return displayValue;
+  }, [
+    selectedAddress?.area_code,
+    selectedAddress?.pincode,
+    restoredAddress?.area_code,
+    restoredAddress?.pincode,
+    pincodeDetails?.localityValue,
+    pincodeDetails?.locality,
+    locationDetails?.pincode,
+  ]);
+
   const btnLabel =
     !isServiceabilityPincodeOnly || (isServiceability && isHeaderMap)
       ? t("resource.cart.select_location")
       : t("resource.cart.enter_pin_code");
 
+  /** Guest CTA: true when cart has address_id or selected/restored address is full enough to pay (matches checkout click logic). */
+  const guestHasCheckoutAddress = useMemo(() => {
+    const effectiveAddress = getEffectiveSelectedAddress();
+    if (needsDeliveryAddress(effectiveAddress)) return false;
+    if (getCartAddressIdForCountry(fpi, cart_items)) return true;
+    return isGuestSelectedAddressReadyForCheckout(effectiveAddress);
+  }, [cart_items?.address_id, selectedAddress, restoredAddress, countryDetails]);
+
   return {
-    pincode: locationDetails?.pincode || "",
+    pincode: resolvedPincodeForDisplay,
     deliveryLocation,
     addressTags,
     btnLabel,
@@ -1282,6 +2369,9 @@ const useCartDeliveryLocation = ({ fpi }) => {
     isAddressModalOpen,
     onAddButtonClick: handleAddButtonClick,
     onChangeButtonClick: handleButtonClick,
+    onGuestCheckoutClick: handleGuestCheckoutClick,
+    onCheckoutClick: handleCartCheckoutClick,
+    guestHasCheckoutAddress,
     onPincodeSubmit: handlePincodeSubmit,
     onCloseModalClick: closeModal,
     onBackFromAddAddress: handleBackFromAddAddress,
@@ -1294,12 +2384,13 @@ const useCartDeliveryLocation = ({ fpi }) => {
     mapApiKey,
     getLocality,
     isAddAddressModalOpen,
+    isGuestUser: !isLoggedIn,
     isNewAddress,
     selectAddress,
     addrError,
     isInternationalShippingEnabled: isInternational,
     addressFormSchema: formSchema,
-    addressItem: addressFormItem,
+    addressItem: addressFormItem || defaultAddressItem,
     onCountryChange: handleCountryChange,
     handleCountrySearch,
     getFilteredCountries,

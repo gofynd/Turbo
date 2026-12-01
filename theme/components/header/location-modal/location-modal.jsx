@@ -1,9 +1,16 @@
-import React, { useState, useMemo, useRef, useCallback } from "react";
+import React, {
+  useState,
+  useMemo,
+  useRef,
+  useCallback,
+  useEffect,
+} from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useParams } from "react-router-dom";
 import qs from "qs";
 import styles from "./location-modal.less";
 import { GoogleMap, useJsApiLoader } from "@react-google-maps/api";
-import { useGlobalStore } from "fdk-core/utils";
+import { useGlobalStore, useGlobalTranslation } from "fdk-core/utils";
 import { getAddressFromComponents } from "../../../helper/utils";
 import { LOCALITY, VALIDATE_ADDRESS } from "../../../queries/logisticsQuery";
 import { refreshCurrentPageTheme } from "../../../helper/lib";
@@ -12,10 +19,11 @@ import {
   useStateRef,
   useAddress,
   useSnackbar,
+  useThemeConfig,
 } from "../../../helper/hooks";
 import Modal from "@gofynd/theme-template/components/core/modal/modal";
 import "@gofynd/theme-template/components/core/modal/modal.css";
-import FyButton from "@gofynd/theme-template/components/core/fy-button/fy-button.js";
+import FyButton from "@gofynd/theme-template/components/core/fy-button/fy-button";
 import "@gofynd/theme-template/components/core/fy-button/fy-button.css";
 import Autocomplete from "react-google-autocomplete";
 import PlacesInput from "./component/places-input/places-input";
@@ -24,11 +32,26 @@ import AddressList from "./component/address-list/address-list";
 import ListRenderer from "./component/list-renderer/list-renderer";
 import EmptyLocation from "./component/empty-location/empty-location";
 import BackIcon from "../../../assets/images/back.svg";
+import CloseIcon from "../../../assets/images/close.svg";
 import SearchIcon from "../../../assets/images/search.svg";
 import LocateIcon from "../../../assets/images/locate.svg";
 import LocationPinIcon from "../../../assets/images/location-pin.svg";
 import MarkerIcon from "../../../assets/images/marker.svg";
 import LocationIcon from "../../../assets/images/location.svg";
+import Shimmer from "../../shimmer/shimmer";
+import {
+  getHeaderMapPoint,
+  getHeaderLocationEntry,
+  geocodeHeaderPostcode,
+  GOOGLE_GEOCODE_LANGUAGE,
+} from "./header-location-map";
+import { getMissingServiceabilityFields } from "./delivery-location";
+import {
+  getGoogleLocalityCandidates,
+  mergeLocalityCandidates,
+  needsServiceabilityResolution,
+  resolveMapServiceabilityFields,
+} from "./header-location-resolve";
 
 function LocationModal({
   fpi,
@@ -36,20 +59,38 @@ function LocationModal({
   onClose = () => {},
   onConfirm = () => {},
 }) {
+  const { t } = useGlobalTranslation("translation");
   const location = useLocation();
   const params = useParams();
+  const { globalConfig } = useThemeConfig({ fpi });
+  const showMobileIcons = !!globalConfig?.show_mobile_icons;
   const { isHeaderMap, mapApiKey } = useGoogleMapConfig({ fpi });
   const { isLoaded: isMapLoaded } = useJsApiLoader({
     googleMapsApiKey: mapApiKey,
     id: "google-maps-script",
     libraries: ["places"],
   });
-  const { address = [] } = useGlobalStore(fpi.getters.ADDRESS);
+  const addressState = useGlobalStore(fpi.getters.ADDRESS) || {};
+  const { address = [] } = addressState;
+  const loggedIn = useGlobalStore(fpi.getters.LOGGED_IN);
   const i18nDetails = useGlobalStore(fpi.getters.i18N_DETAILS);
-  const { selectedAddress, countryDetails } = useGlobalStore(
-    fpi?.getters?.CUSTOM_VALUE
+  const {
+    selectedAddress,
+    countryDetails,
+    autoLocationError,
+    serviceabilityModalSource,
+  } = useGlobalStore(fpi?.getters?.CUSTOM_VALUE);
+  const entryMode = getHeaderLocationEntry({
+    isHeaderMap,
+    source: serviceabilityModalSource,
+    selectedAddress,
+    addresses: addressState.address,
+    addressesLoading: addressState.loading,
+    loggedIn,
+  });
+  const [isMapDisplayed, setIsMapDisplayed] = useState(
+    () => entryMode === "map" || entryMode === "postcode"
   );
-  const [isMapDisplayed, setIsMapDisplayed] = useState(false);
   const [currentAddress, setCurrentAddress, currentAddressRef] =
     useStateRef(selectedAddress);
   const [placesInputText, setPlacesInputText] = useState("");
@@ -64,28 +105,131 @@ function LocationModal({
   const mapRef = useRef(null);
   const placesServiceRef = useRef(null);
   const geocodeRequestRef = useRef(0);
-  const mapCoordinatesRef = useRef(
-    (() => {
-      const lat = selectedAddress?.geo_location?.latitude;
-      const lng = selectedAddress?.geo_location?.longitude;
-
-      // Validate initial coordinates are numbers
-      if (
-        typeof lat === "number" &&
-        typeof lng === "number" &&
-        !Number.isNaN(lat) &&
-        !Number.isNaN(lng)
-      ) {
-        return { lat, lng };
-      }
-
-      // If coordinates are invalid, return undefined
-      return undefined;
-    })()
-  );
+  const placeRequestRef = useRef(0);
+  const [isConfirming, setIsConfirming] = useState(false);
+  // Confirming applies selectedAddress before the modal closes; that update
+  // must not be mistaken for an outside change that leaves the map.
+  const confirmingRef = useRef(false);
+  const mapCoordinatesRef = useRef(getHeaderMapPoint(selectedAddress));
+  const entryStartedRef = useRef(false);
+  const directMapEntryRef = useRef(isMapDisplayed);
+  const entryRequestRef = useRef(0);
+  const entryAbortRef = useRef(null);
 
   const { fetchAddresses, updateAddress } = useAddress({ fpi });
   const { showSnackbar } = useSnackbar();
+
+  const cancelMapEntry = useCallback(() => {
+    entryStartedRef.current = true;
+    directMapEntryRef.current = false;
+    entryRequestRef.current += 1;
+    entryAbortRef.current?.abort();
+    entryAbortRef.current = null;
+    setIsAddressResolving(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    if (entryStartedRef.current) {
+      if (confirmingRef.current) return undefined;
+      cancelMapEntry();
+      setIsMapDisplayed(false);
+      return undefined;
+    }
+    if (entryMode === "wait") return undefined;
+    entryStartedRef.current = true;
+    if (entryMode === "list") return undefined;
+    let active = true;
+    const request = ++entryRequestRef.current;
+    const controller = new AbortController();
+    entryAbortRef.current = controller;
+    const current = () => active && request === entryRequestRef.current;
+    const openMap = (point, draft = null) => {
+      if (!current()) return;
+      directMapEntryRef.current = true;
+      mapCoordinatesRef.current = point;
+      setCurrentAddress(
+        draft
+          ? {
+              ...draft,
+              area_code: draft.area_code || draft.pincode,
+              geo_location: { latitude: point.lat, longitude: point.lng },
+            }
+          : null
+      );
+      setIsAddressResolving(false);
+      setIsMapDisplayed(true);
+    };
+    const failed = () => {
+      if (!current()) return;
+      directMapEntryRef.current = false;
+      setIsAddressResolving(false);
+      setIsMapDisplayed(false);
+      setIsLocationError(true);
+    };
+    if (entryMode === "map") {
+      openMap(getHeaderMapPoint(selectedAddress), selectedAddress);
+    } else if (entryMode === "postcode") {
+      setIsAddressResolving(true);
+      geocodeHeaderPostcode(
+        selectedAddress,
+        mapApiKey,
+        countryDetails?.iso2 || i18nDetails?.countryCode,
+        controller.signal
+      )
+        .then(({ point, components }) => {
+          openMap(point, {
+            ...getAddressFromComponents(components),
+            map_locality_candidates: getGoogleLocalityCandidates(components),
+            ...selectedAddress,
+          });
+        })
+        .catch(failed);
+    } else if (navigator?.permissions?.query && navigator?.geolocation) {
+      // Checking permission does not request it. Keep search available unless
+      // the visitor has already allowed the browser to supply a GPS position.
+      navigator.permissions
+        .query({ name: "geolocation" })
+        .then((permission) => {
+          if (!current() || permission.state !== "granted") return;
+          directMapEntryRef.current = true;
+          setIsAddressResolving(true);
+          setIsMapDisplayed(true);
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              const point = getHeaderMapPoint({
+                geo_location: {
+                  latitude: position?.coords?.latitude,
+                  longitude: position?.coords?.longitude,
+                },
+              });
+              if (point) openMap(point);
+              else failed();
+            },
+            failed,
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+          );
+        })
+        .catch(failed);
+    }
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    isOpen,
+    entryMode,
+    selectedAddress,
+    mapApiKey,
+    countryDetails?.iso2,
+    i18nDetails?.countryCode,
+    cancelMapEntry,
+  ]);
+
+  const autoLocationMessage =
+    {
+      permission_denied: "resource.header.auto_location_permission_denied",
+    }[autoLocationError] || "resource.header.auto_location_unavailable";
 
   const isMapCountryError = useMemo(() => {
     return (
@@ -94,7 +238,45 @@ function LocationModal({
     );
   }, [i18nDetails, currentAddress]);
 
+  // UAE-style countries serve by city and Google returns no postal code there,
+  // so CONFIRM must follow the country's serviceability fields, not area_code.
+  // Google's names are converted to Fynd's list names (e.g. Kuwait: Salmiya ->
+  // Hawalli governorate) before CONFIRM is offered. Pincode-only countries skip it.
+  const [resolvedMapAddress, setResolvedMapAddress] = useState(null);
+  const needsFieldResolution = needsServiceabilityResolution(
+    currentAddress,
+    countryDetails
+  );
+  useEffect(() => {
+    if (!needsFieldResolution) return undefined;
+    let active = true;
+    resolveMapServiceabilityFields(fpi, currentAddress, countryDetails)
+      .catch(() => currentAddress)
+      .then((address) => {
+        if (active) setResolvedMapAddress({ source: currentAddress, address });
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentAddress, countryDetails, needsFieldResolution]);
+  const isResolvingServiceability =
+    needsFieldResolution && resolvedMapAddress?.source !== currentAddress;
+  const missingServiceabilityFields = useMemo(() => {
+    if (isResolvingServiceability) return [];
+    return getMissingServiceabilityFields(
+      needsFieldResolution ? resolvedMapAddress?.address : currentAddress,
+      countryDetails
+    );
+  }, [
+    currentAddress,
+    countryDetails,
+    needsFieldResolution,
+    isResolvingServiceability,
+    resolvedMapAddress,
+  ]);
+
   const handleCurrentLocClick = () => {
+    cancelMapEntry();
     if (!navigator?.geolocation || !mapApiKey) return;
 
     navigator.geolocation.getCurrentPosition(
@@ -110,7 +292,7 @@ function LocationModal({
         } else {
           try {
             const response = await fetch(
-              `https://maps.googleapis.com/maps/api/geocode/json?latlng=${position.coords.latitude},${position.coords.longitude}&key=${mapApiKey}`
+              `https://maps.googleapis.com/maps/api/geocode/json?latlng=${position.coords.latitude},${position.coords.longitude}&language=${GOOGLE_GEOCODE_LANGUAGE}&key=${mapApiKey}`
             );
             const data = await response.json();
             if (data.results.length > 0) {
@@ -120,6 +302,9 @@ function LocationModal({
               if (address) {
                 const currentLocation = {
                   ...address,
+                  map_locality_candidates: getGoogleLocalityCandidates(
+                    data.results[0].address_components
+                  ),
                   geo_location: {
                     latitude: position.coords.latitude,
                     longitude: position.coords.longitude,
@@ -189,10 +374,14 @@ function LocationModal({
     }
   };
 
-  const handlePlaceOnChange = useCallback((e) => {
-    setPlacesInputText(e.target.value);
-    setIsLocationError(false);
-  }, []);
+  const handlePlaceOnChange = useCallback(
+    (e) => {
+      cancelMapEntry();
+      setPlacesInputText(e.target.value);
+      setIsLocationError(false);
+    },
+    [cancelMapEntry]
+  );
 
   const handlePlacesServiceReady = useCallback((service) => {
     placesServiceRef.current = service;
@@ -212,38 +401,52 @@ function LocationModal({
     ({ lat, lng, fallbackAddress = {} }) => {
       const requestId = ++geocodeRequestRef.current;
       setIsAddressResolving(true);
+      setCurrentAddress(null);
 
       const geocoder = new window.google.maps.Geocoder();
-      geocoder.geocode({ location: { lat, lng } }, (results, status) => {
-        if (requestId !== geocodeRequestRef.current) return;
+      geocoder.geocode(
+        { location: { lat, lng }, language: GOOGLE_GEOCODE_LANGUAGE },
+        (results, status) => {
+          if (requestId !== geocodeRequestRef.current) return;
 
-        if (status === "OK" && results[0]) {
-          const reverseGeocodedAddress = getAddressFromComponents(
-            results[0].address_components
-          );
-          setCurrentAddress({
-            address: fallbackAddress.address || reverseGeocodedAddress.address,
-            area: fallbackAddress.area || reverseGeocodedAddress.area,
-            landmark:
-              fallbackAddress.landmark || reverseGeocodedAddress.landmark,
-            city: fallbackAddress.city || reverseGeocodedAddress.city,
-            state: fallbackAddress.state || reverseGeocodedAddress.state,
-            area_code:
-              fallbackAddress.area_code || reverseGeocodedAddress.area_code,
-            country: fallbackAddress.country || reverseGeocodedAddress.country,
-            country_iso_code:
-              fallbackAddress.country_iso_code ||
-              reverseGeocodedAddress.country_iso_code,
-            geo_location: {
-              latitude: lat,
-              longitude: lng,
-            },
-          });
-        } else {
-          console.error("Geocoder failed:", status);
+          if (status === "OK" && results[0]) {
+            const reverseGeocodedAddress = getAddressFromComponents(
+              results[0].address_components
+            );
+            setCurrentAddress({
+              address:
+                fallbackAddress.address || reverseGeocodedAddress.address,
+              area: fallbackAddress.area || reverseGeocodedAddress.area,
+              landmark:
+                fallbackAddress.landmark || reverseGeocodedAddress.landmark,
+              city: fallbackAddress.city || reverseGeocodedAddress.city,
+              state: fallbackAddress.state || reverseGeocodedAddress.state,
+              area_code:
+                fallbackAddress.area_code || reverseGeocodedAddress.area_code,
+              country:
+                fallbackAddress.country || reverseGeocodedAddress.country,
+              country_iso_code:
+                fallbackAddress.country_iso_code ||
+                reverseGeocodedAddress.country_iso_code,
+              map_locality_candidates: mergeLocalityCandidates(
+                fallbackAddress.map_locality_candidates,
+                getGoogleLocalityCandidates(results[0].address_components)
+              ),
+              geo_location: {
+                latitude: lat,
+                longitude: lng,
+              },
+            });
+          } else {
+            setIsLocationError(true);
+            showSnackbar(
+              "Unable to determine this address. Please move the pin or try again.",
+              "error"
+            );
+          }
+          setIsAddressResolving(false);
         }
-        setIsAddressResolving(false);
-      });
+      );
     },
     [setCurrentAddress]
   );
@@ -253,12 +456,23 @@ function LocationModal({
       return;
     }
 
+    const requestId = ++placeRequestRef.current;
+    ++geocodeRequestRef.current;
+    setIsAddressResolving(true);
+    setCurrentAddress(null);
     placesServiceRef.current?.getDetails(
       {
         placeId: place.place_id,
         fields: ["name", "address_components", "geometry"],
+        language: GOOGLE_GEOCODE_LANGUAGE,
       },
       (placeDetails) => {
+        if (requestId !== placeRequestRef.current) return;
+        setIsAddressResolving(false);
+        if (!placeDetails?.geometry?.location) {
+          setIsLocationError(true);
+          return;
+        }
         if (placeDetails?.geometry?.location) {
           const lat =
             typeof placeDetails.geometry.location.lat === "function"
@@ -297,13 +511,22 @@ function LocationModal({
         );
         const selectedPlace = {
           ...address,
+          map_locality_candidates: getGoogleLocalityCandidates(
+            placeDetails.address_components
+          ),
           geo_location: {
             latitude: mapCoordinatesRef.current.lat,
             longitude: mapCoordinatesRef.current.lng,
           },
         };
         setCurrentAddress(selectedPlace);
-        if (!selectedPlace.area_code) {
+        // Place details often omit admin levels (Kuwait: no governorate), so
+        // list-based countries always take the full set from a reverse geocode.
+        if (
+          getMissingServiceabilityFields(selectedPlace, countryDetails)
+            .length ||
+          needsServiceabilityResolution(selectedPlace, countryDetails)
+        ) {
           resolveAddressAtCoordinates({
             lat: mapCoordinatesRef.current.lat,
             lng: mapCoordinatesRef.current.lng,
@@ -321,69 +544,80 @@ function LocationModal({
   };
 
   const handleAddressSelect = async (address) => {
-    if (!address.geo_location && address.area_code && isHeaderMap) {
-      try {
-        const response = await fetch(
-          `https://maps.googleapis.com/maps/api/geocode/json?address=${address.area_code}&key=${mapApiKey}`
-        );
-        const data = await response.json();
-        if (data.results.length > 0) {
-          const location = data.results[0].geometry.location;
-          const lat =
-            typeof location.lat === "function" ? location.lat() : location.lat;
-          const lng =
-            typeof location.lng === "function" ? location.lng() : location.lng;
+    try {
+      if (!address.geo_location && address.area_code && isHeaderMap) {
+        try {
+          const response = await fetch(
+            `https://maps.googleapis.com/maps/api/geocode/json?address=${address.area_code}&key=${mapApiKey}`
+          );
+          const data = await response.json();
+          if (data.results.length > 0) {
+            const { location } = data.results[0].geometry;
+            const lat =
+              typeof location.lat === "function"
+                ? location.lat()
+                : location.lat;
+            const lng =
+              typeof location.lng === "function"
+                ? location.lng()
+                : location.lng;
 
-          // Validate coordinates are numbers
-          if (
-            typeof lat === "number" &&
-            typeof lng === "number" &&
-            !Number.isNaN(lat) &&
-            !Number.isNaN(lng)
-          ) {
-            mapCoordinatesRef.current = {
-              lat,
-              lng,
-            };
+            // Validate coordinates are numbers
+            if (
+              typeof lat === "number" &&
+              typeof lng === "number" &&
+              !Number.isNaN(lat) &&
+              !Number.isNaN(lng)
+            ) {
+              mapCoordinatesRef.current = {
+                lat,
+                lng,
+              };
+            } else {
+              console.error("Invalid coordinates received:", { lat, lng });
+              return;
+            }
+            const { id, ...restAddress } = address;
+            setCurrentAddress({
+              ...restAddress,
+              geo_location: {
+                latitude: mapCoordinatesRef.current.lat,
+                longitude: mapCoordinatesRef.current.lng,
+              },
+            });
+            setIsMapDisplayed(true);
+            setPlacesInputText("");
           } else {
-            console.error("Invalid coordinates received:", { lat, lng });
-            return;
+            console.warn("No results found for the provided pincode.");
           }
-          const { id, ...restAddress } = address;
-          setCurrentAddress({
-            ...restAddress,
-            geo_location: {
-              latitude: mapCoordinatesRef.current.lat,
-              longitude: mapCoordinatesRef.current.lng,
-            },
-          });
-          setIsMapDisplayed(true);
-          setPlacesInputText("");
-        } else {
-          console.warn("No results found for the provided pincode.");
+        } catch (error) {
+          console.error("Error fetching coordinates from pincode:", error);
         }
-      } catch (error) {
-        console.error("Error fetching coordinates from pincode:", error);
+        return;
       }
-      return;
-    }
 
-    if (!address?.is_default_address) {
-      const { geo_location, ...restAddress } = address;
-      const { errors } = await updateAddress(
-        {
-          ...restAddress,
-          geo_location: geo_location || undefined,
-          is_default_address: true,
-        },
-        address.id
-      );
-      if (!errors) {
-        fetchAddresses();
-        onConfirm(address);
+      if (!address?.is_default_address) {
+        const { geo_location, ...restAddress } = address;
+        const { errors } = await updateAddress(
+          {
+            ...restAddress,
+            geo_location: geo_location || undefined,
+            is_default_address: true,
+          },
+          address.id
+        );
+        if (!errors) {
+          fetchAddresses();
+          await onConfirm(address);
+        }
+      } else {
+        await onConfirm(address);
       }
-    } else {
-      onConfirm(address);
+    } catch (error) {
+      showSnackbar(
+        error?.message || "Unable to apply location. Please try again.",
+        "error"
+      );
     }
   };
 
@@ -395,7 +629,14 @@ function LocationModal({
       ...values,
     };
     setCurrentAddress(updatedAddress);
-    onConfirm(updatedAddress);
+    try {
+      await onConfirm(updatedAddress);
+    } catch (error) {
+      showSnackbar(
+        error?.message || "Unable to apply location. Please try again.",
+        "error"
+      );
+    }
   };
 
   const handleLocateClick = () => {
@@ -413,63 +654,98 @@ function LocationModal({
   };
 
   const handleAddressConfirmation = async (
-    addressToValidate = currentAddress
+    mapAddress = currentAddressRef.current
   ) => {
-    if (!addressToValidate?.area_code) {
+    if (!mapAddress) {
       showSnackbar(
-        "Please select a more precise location or move the pin to determine the pincode.",
+        "Please select a more precise location or move the pin to determine the location.",
         "error"
       );
       return;
     }
-    const {
-      address,
-      address1,
-      address2,
-      area,
-      landmark,
-      area_code,
-      sector,
-      city,
-      state,
-      name,
-      phone,
-      email,
-      country_iso_code,
-    } = addressToValidate;
-    const { data, errors } = await fpi.executeGQL(VALIDATE_ADDRESS, {
-      countryIsoCode: country_iso_code,
-      templateName: "plp",
-      validateAddressRequestInput: {
-        ...{
-          address,
-          address1,
-          address2,
-          area,
-          landmark,
-          sector,
-          city,
-          state,
-          name,
-          phone,
-          email,
-        },
-        pincode: area_code,
-      },
-    });
-    if (errors) {
-      const errorMessage =
-        errors[0]?.message || "Failed to validate address. Please try again.";
-      showSnackbar(errorMessage, "error");
-      setIsValidationError(true);
-      // Only hide the map if map is not enabled (isHeaderMap is false)
-      if (!isHeaderMap) {
-        setIsMapDisplayed(false);
+    if (isConfirming || isAddressResolving) return;
+    setIsConfirming(true);
+    confirmingRef.current = true;
+    try {
+      // Send Fynd's names, not Google's (cached; no request for pincode countries).
+      const addressToValidate = await resolveMapServiceabilityFields(
+        fpi,
+        mapAddress,
+        countryDetails
+      );
+      if (mapAddress !== currentAddressRef.current) return;
+      const missingFields = getMissingServiceabilityFields(
+        addressToValidate,
+        countryDetails
+      );
+      if (missingFields.length) {
+        showSnackbar(
+          `Please select a more precise location or move the pin to determine the ${missingFields.join(", ")}.`,
+          "error"
+        );
+        return;
       }
-      return;
+      const {
+        address,
+        address1,
+        address2,
+        area,
+        landmark,
+        area_code,
+        sector,
+        city,
+        state,
+        name,
+        phone,
+        email,
+        country_iso_code,
+      } = addressToValidate;
+      const { data, errors } = await fpi.executeGQL(VALIDATE_ADDRESS, {
+        countryIsoCode: country_iso_code,
+        templateName: "plp",
+        validateAddressRequestInput: {
+          ...{
+            address,
+            address1,
+            address2,
+            area,
+            landmark,
+            sector,
+            city,
+            state,
+            name,
+            phone,
+            email,
+          },
+          // Postcode-less countries (e.g. AE) must not send pincode: null.
+          ...(area_code ? { pincode: area_code } : {}),
+        },
+      });
+      // The user may move the map while validation is in flight. Require a
+      // new confirmation for the updated pin instead of applying the old one.
+      if (mapAddress !== currentAddressRef.current) return;
+      if (errors?.length) {
+        const errorMessage =
+          errors[0]?.message || "Failed to validate address. Please try again.";
+        showSnackbar(errorMessage, "error");
+        setIsValidationError(true);
+        // Only hide the map if map is not enabled (isHeaderMap is false)
+        if (!isHeaderMap) {
+          setIsMapDisplayed(false);
+        }
+        return;
+      }
+      await onConfirm(addressToValidate);
+      return data;
+    } catch (error) {
+      showSnackbar(
+        error?.message || "Unable to apply location. Please try again.",
+        "error"
+      );
+    } finally {
+      confirmingRef.current = false;
+      setIsConfirming(false);
     }
-    onConfirm(addressToValidate);
-    return data;
   };
 
   const GoogleMapProps = useMemo(
@@ -483,8 +759,8 @@ function LocationModal({
           const lat = newCenter.lat();
           const lng = newCenter.lng();
           if (
-            mapCoordinatesRef.current.lat !== lat ||
-            mapCoordinatesRef.current.lng !== lng ||
+            mapCoordinatesRef.current?.lat !== lat ||
+            mapCoordinatesRef.current?.lng !== lng ||
             !currentAddressRef.current
           ) {
             mapCoordinatesRef.current = { lat, lng };
@@ -501,7 +777,7 @@ function LocationModal({
     () => ({
       onPlaceSelected: (place) => {
         if (place?.geometry?.location) {
-          const location = place.geometry.location;
+          const { location } = place.geometry;
           const lat =
             typeof location.lat === "function" ? location.lat() : location.lat;
           const lng =
@@ -549,34 +825,61 @@ function LocationModal({
     };
   }, [currentAddress]);
 
-  return (
+  const locationModal = (
     <Modal
       isOpen={isOpen}
+      closeOnMobileNavigation
       hideHeader
+      customClassName={styles.locationModalOverlay}
       containerClassName={`${styles.locationModaContainer} ${isMapDisplayed ? styles.isMapView : ""} ${isValidationError ? styles.validationError : ""}`}
       bodyClassName={styles.locationmodalBody}
       closeDialog={onClose}
+      notCloseOnclickOutside={isHeaderMap}
       ignoreClickOutsideForClass="fydrop"
     >
       {!isMapDisplayed ? (
         <div className={styles.locationInputWrapper}>
-          <div className={styles.modalHeader}>
+          <div
+            className={`${styles.modalHeader} ${showMobileIcons && isHeaderMap && !isValidationError ? styles.mobileFooterHeader : ""}`}
+          >
             <BackIcon
               className={styles.modalHeaderBackIcon}
               onClick={onClose}
             />
             <h3 className={styles.modalTitle}>Deliver to</h3>
+            <button
+              type="button"
+              className={`${styles.mapCloseButton} ${isHeaderMap && !isValidationError ? styles.searchHeaderCloseButton : ""}`}
+              onClick={onClose}
+              aria-label={t("resource.common.close")}
+            >
+              <CloseIcon />
+            </button>
           </div>
           <div className={styles.modalContent}>
             {isHeaderMap && !isValidationError ? (
-              isMapLoaded && (
-                <PlacesInput
-                  className={styles.placesInputWrapper}
-                  onChange={handlePlaceOnChange}
-                  onplacesServiceReady={handlePlacesServiceReady}
-                  onPlacePredictionsUpdate={handlePlacePredictionsUpdate}
-                />
-              )
+              <div
+                className={`${styles.locationSearchRow} ${showMobileIcons ? styles.withMobileClose : ""}`}
+              >
+                {isMapLoaded && (
+                  <PlacesInput
+                    className={styles.placesInputWrapper}
+                    onChange={handlePlaceOnChange}
+                    onplacesServiceReady={handlePlacesServiceReady}
+                    onPlacePredictionsUpdate={handlePlacePredictionsUpdate}
+                  />
+                )}
+                {showMobileIcons && (
+                  <button
+                    type="button"
+                    className={`${styles.mapCloseButton} ${styles.mobileSearchCloseButton}`}
+                    onClick={onClose}
+                    aria-label={t("resource.common.close")}
+                  >
+                    <CloseIcon />
+                  </button>
+                )}
+              </div>
             ) : (
               <ServiceabilityInputs
                 className={styles.pincodeInputWrapper}
@@ -594,6 +897,15 @@ function LocationModal({
                 use my current location
               </button>
             )}
+            {autoLocationError &&
+              autoLocationError !== "permission_required" &&
+              !isLocationError && (
+                <p className={styles.errorText} role="status">
+                  {t(autoLocationMessage, {
+                    defaultValue: t("resource.header.location_access_failed"),
+                  })}
+                </p>
+              )}
             {isLocationError && (
               <p className={styles.errorText}>
                 We can’t access your location. Please enter it manually or allow
@@ -643,13 +955,32 @@ function LocationModal({
         </div>
       ) : (
         <div className={styles.mapWrapper}>
-          <div className={styles.mapHeader}>
-            <BackIcon onClick={() => setIsMapDisplayed(false)} />
+          <div
+            className={`${styles.mapHeader} ${showMobileIcons ? styles.mobileFooterHeader : ""}`}
+          >
+            <BackIcon
+              onClick={() => {
+                if (directMapEntryRef.current) {
+                  onClose();
+                  return;
+                }
+                cancelMapEntry();
+                setIsMapDisplayed(false);
+              }}
+            />
             <h3 className={styles.title}>Location Information</h3>
             <h3 className={styles.mobileTitle}>Deliver to</h3>
+            <button
+              type="button"
+              className={`${styles.mapCloseButton} ${styles.searchHeaderCloseButton}`}
+              onClick={onClose}
+              aria-label={t("resource.common.close")}
+            >
+              <CloseIcon />
+            </button>
           </div>
           <div className={styles.mapContainer}>
-            {isMapLoaded && (
+            {isMapLoaded && mapCoordinatesRef.current ? (
               <>
                 <GoogleMap
                   mapContainerStyle={{ width: "100%", height: "100%" }}
@@ -661,20 +992,6 @@ function LocationModal({
                   }}
                   {...GoogleMapProps}
                 />
-                <div className={styles.autocompleteWrapper}>
-                  <SearchIcon className={styles.autocompleteIcon} />
-                  <Autocomplete
-                    className={styles.autocompleteInput}
-                    placeholder="Search for pincode, area, street name..."
-                    options={{
-                      componentRestrictions: {
-                        country: i18nDetails?.countryCode,
-                      },
-                      types: ["geocode", "establishment"],
-                    }}
-                    {...AutocompleteProps}
-                  />
-                </div>
                 <span className={styles.markerIcon}>
                   <MarkerIcon />
                   <div className={styles.markerLabel}>
@@ -697,7 +1014,37 @@ function LocationModal({
                   >{`Please select a location within ${countryDetails.display_name}`}</p>
                 )}
               </>
+            ) : (
+              <Shimmer width="100%" height="100%" />
             )}
+            <div className={styles.mapSearchRow}>
+              {isMapLoaded && mapCoordinatesRef.current && (
+                <div className={styles.autocompleteWrapper}>
+                  <SearchIcon className={styles.autocompleteIcon} />
+                  <Autocomplete
+                    className={styles.autocompleteInput}
+                    placeholder="Search for pincode, area, street name..."
+                    options={{
+                      componentRestrictions: {
+                        country: i18nDetails?.countryCode,
+                      },
+                      types: ["geocode", "establishment"],
+                    }}
+                    {...AutocompleteProps}
+                  />
+                </div>
+              )}
+              {showMobileIcons && (
+                <button
+                  type="button"
+                  className={`${styles.mapCloseButton} ${styles.mobileSearchCloseButton} ${styles.mapSearchCloseButton}`}
+                  onClick={onClose}
+                  aria-label={t("resource.common.close")}
+                >
+                  <CloseIcon />
+                </button>
+              )}
+            </div>
           </div>
           <div className={styles.mapFooter}>
             {displayAddress && (
@@ -719,12 +1066,24 @@ function LocationModal({
                 </div>
               </div>
             )}
+            {!!currentAddress &&
+              !isAddressResolving &&
+              !isResolvingServiceability &&
+              !isMapCountryError &&
+              !!missingServiceabilityFields.length && (
+                <p className={styles.errorText} role="status">
+                  {`Please move the pin to a more precise location to determine the ${missingServiceabilityFields.join(", ")}.`}
+                </p>
+              )}
             <FyButton
               onClick={() => handleAddressConfirmation()}
               disabled={
                 isMapCountryError ||
+                isConfirming ||
                 isAddressResolving ||
-                !currentAddress?.area_code
+                isResolvingServiceability ||
+                !mapCoordinatesRef.current ||
+                !!missingServiceabilityFields.length
               }
             >
               CONFIRM
@@ -734,6 +1093,12 @@ function LocationModal({
       )}
     </Modal>
   );
+
+  if (typeof document === "undefined") {
+    return locationModal;
+  }
+
+  return createPortal(locationModal, document.body);
 }
 
 export default LocationModal;

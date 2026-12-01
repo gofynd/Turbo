@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  buildCountryData,
   defaultCountries,
   FlagImage,
   parseCountry,
@@ -10,7 +11,27 @@ import { PhoneNumberType, PhoneNumberUtil } from "google-libphonenumber";
 import styles from "./profile-mobile-number-input.less";
 
 const phoneUtil = PhoneNumberUtil.getInstance();
-const parsedCountries = defaultCountries.map(parseCountry);
+
+// react-international-phone's Argentina masks expose only 10 digit slots, but an Argentine mobile
+// in international format is 11 digits (9 + 2-4 digit area code + 6-8 digit subscriber). The mask
+// silently drops the 11th digit, so isPhoneValid below can never be satisfied and no Argentine
+// customer can save a phone number. Widen the "9" (mobile) variant to 11 slots and leave the
+// landline variants untouched.
+const AR_MOBILE_MASK = "(.) .... ......";
+const phoneCountries = defaultCountries.map((entry) => {
+  const country = parseCountry(entry);
+  if (country.iso2 !== "ar") return entry;
+  return buildCountryData({
+    ...country,
+    // v4.5 stores `format` as a single string, v4.8+ as a per-prefix map; both accept the map,
+    // so normalise to a map to keep the existing landline masks byte-identical.
+    format:
+      typeof country.format === "string"
+        ? { default: country.format, "/^9/": AR_MOBILE_MASK }
+        : { ...country.format, "/^9/": AR_MOBILE_MASK },
+  });
+});
+const parsedCountries = phoneCountries.map(parseCountry);
 
 function getCountryByDialCode(dialCode) {
   const normalizedDialCode = dialCode?.toString().replace("+", "");
@@ -192,6 +213,7 @@ function ProfileMobileNumberInput({
           key={selectedCountry.iso2}
           ref={setPhoneInputRef}
           name={name}
+          countries={phoneCountries}
           defaultCountry={selectedCountry.iso2}
           value={mobile ? `+${selectedCountry.dialCode}${mobile}` : ""}
           onChange={handlePhoneChange}

@@ -1,9 +1,12 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { motion } from "framer-motion";
+import { useLocation } from "react-router-dom";
 import {
   isRunningOnClient,
   debounce,
   getProductImgAspectRatio,
+  getAlgoliaLocationDetail,
+  getSelectedPincode,
 } from "../../helper/utils";
 import {
   useGlobalStore,
@@ -40,6 +43,7 @@ function Search({
   showCloseButton = true,
   alwaysOnSearch = false,
   hideTriggerOnMobile = false,
+  stickyMobileSearch = false,
 }) {
   const { t } = useGlobalTranslation("translation");
   const [searchData, setSearchData] = useState([]);
@@ -48,6 +52,7 @@ function Search({
   const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isDropdownDismissed, setIsDropdownDismissed] = useState(false);
   const [hasInputValue, setHasInputValue] = useState(false); // Track if input has text immediately
   const [collectionsData, setCollectionsData] = useState([]);
   const [querySuggestions, setQuerySuggestions] = useState([]);
@@ -55,6 +60,10 @@ function Search({
   const [isListening, setIsListening] = useState(false);
   const [isVoiceSupported, setIsVoiceSupported] = useState(false);
   const navigate = useNavigate();
+  const { pathname, search, hash } = useLocation();
+  const routeKey = `${pathname}${search}${hash}`;
+  const previousRouteRef = useRef(routeKey);
+  const searchGenerationRef = useRef(0);
   const { openHeaderSearch } = useGlobalStore(fpi?.getters?.CUSTOM_VALUE) || {};
   const inputRef = useRef(null);
   const recognitionRef = useRef(null);
@@ -128,6 +137,36 @@ function Search({
   const isVoiceSearchEnabled = globalConfig?.enable_voice_search;
 
   useEffect(() => {
+    const routeChanged = previousRouteRef.current !== routeKey;
+    previousRouteRef.current = routeKey;
+    if (alwaysOnSearch && routeChanged) {
+      // Ignore queued searches and responses from the previous page.
+      searchGenerationRef.current += 1;
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
+      setIsListening(false);
+      setIsDropdownDismissed(true);
+      setIsSearchFocused(false);
+      setSearchText("");
+      setHasInputValue(false);
+      setShowSearchSuggestions(false);
+      setSearchData([]);
+      setCollectionsData([]);
+      setQuerySuggestions([]);
+      setTotalCount(0);
+      if (inputRef.current) inputRef.current.value = "";
+      // Allow the next click on the input to fire onFocus again.
+      inputRef.current?.blur();
+    }
+  }, [alwaysOnSearch, routeKey]);
+
+  useEffect(() => {
+    if (
+      stickyMobileSearch ||
+      (globalConfig?.sticky_mobile_header_search &&
+        !inputRef.current?.getClientRects().length)
+    )
+      return;
     if (showSearch) {
       document.body.classList.add("noscroll");
     } else {
@@ -137,7 +176,11 @@ function Search({
     return () => {
       document.body.classList.remove("noscroll");
     };
-  }, [showSearch]);
+  }, [
+    showSearch,
+    stickyMobileSearch,
+    globalConfig?.sticky_mobile_header_search,
+  ]);
 
   useEffect(() => {
     if (!isSearchHistoryEnabled) {
@@ -166,6 +209,8 @@ function Search({
 
   const openSearchFromExternal = () => {
     setShowSearch(true);
+    setIsDropdownDismissed(false);
+    if (stickyMobileSearch) setIsSearchFocused(true);
     // Focus is handled by the mobile nav tap handler via the temp input trick.
     // No focus() here — a delayed focus() would reopen the keyboard if the user
     // had already tapped elsewhere in the 300ms window.
@@ -180,7 +225,12 @@ function Search({
   };
 
   useEffect(() => {
-    if (openHeaderSearch && fpi) {
+    if (
+      openHeaderSearch &&
+      fpi &&
+      (!globalConfig?.sticky_mobile_header_search ||
+        inputRef.current?.getClientRects().length)
+    ) {
       openSearchFromExternal();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only run when openHeaderSearch is triggered
@@ -263,7 +313,18 @@ function Search({
         url.searchParams.append("page_size", "4");
         url.searchParams.append("q", normalizedValue);
 
-        return fetch(url)
+        const pincode = getSelectedPincode(fpi);
+        const headers = pincode
+          ? {
+              "x-location-detail": getAlgoliaLocationDetail({
+                countryCode: fpi.getters?.i18N_DETAILS?.(fpi.store.getState())
+                  ?.countryCode,
+                pincode,
+              }),
+            }
+          : {};
+
+        return fetch(url, { headers })
           .then((response) => response.json())
           .then((data) => {
             const productDataNormalization =
@@ -312,16 +373,25 @@ function Search({
   const getEnterSearchData = useCallback(
     (value, options = {}) => {
       const normalizedValue = value?.trim() || "";
+      const searchGeneration = searchGenerationRef.current;
       setShowSearchSuggestions(false);
 
       return fetchSearchPreviewData(normalizedValue)
         .then((data) => {
-          applySearchPreviewData(normalizedValue, data, options);
+          if (searchGeneration === searchGenerationRef.current) {
+            applySearchPreviewData(normalizedValue, data, options);
+          }
           return data;
         })
         .catch((error) => {
           console.error("Search API error:", error);
-          applySearchPreviewData(normalizedValue, EMPTY_SEARCH_RESULT, options);
+          if (searchGeneration === searchGenerationRef.current) {
+            applySearchPreviewData(
+              normalizedValue,
+              EMPTY_SEARCH_RESULT,
+              options
+            );
+          }
           return EMPTY_SEARCH_RESULT;
         });
     },
@@ -357,12 +427,14 @@ function Search({
     }
 
     const recognition = new SR();
+    const searchGeneration = searchGenerationRef.current;
     recognition.lang = document.documentElement.lang || "en";
     recognition.interimResults = true;
     recognition.continuous = false;
     recognition.maxAlternatives = 1;
 
     recognition.onresult = (event) => {
+      if (searchGeneration !== searchGenerationRef.current) return;
       const transcript = Array.from(event.results || [])
         .map((result) => result?.[0]?.transcript || "")
         .join(" ")
@@ -379,20 +451,30 @@ function Search({
         if (transcript) {
           getEnterSearchData(transcript, {
             forceNoProductsFallback: true,
-          }).finally(() => runSearch(transcript));
+          }).finally(() => {
+            if (searchGeneration === searchGenerationRef.current) {
+              runSearch(transcript);
+            }
+          });
         }
       }
     };
 
     recognition.onerror = () => {
-      setIsListening(false);
+      if (searchGeneration === searchGenerationRef.current) {
+        setIsListening(false);
+      }
     };
 
     recognition.onend = () => {
-      setIsListening(false);
+      if (searchGeneration === searchGenerationRef.current) {
+        setIsListening(false);
+      }
     };
 
     recognitionRef.current = recognition;
+    setIsDropdownDismissed(false);
+    if (stickyMobileSearch) setIsSearchFocused(true);
     setShowSearchSuggestions(false);
     setSearchData([]);
     setCollectionsData([]);
@@ -439,12 +521,13 @@ function Search({
   };
 
   const handleOutsideClick = () => {
-    if (showSearch) {
-      if (alwaysOnSearch) {
-        setIsSearchFocused(false);
-        setShowSearchSuggestions(false);
-        return;
-      }
+    if (showSearch && alwaysOnSearch && stickyMobileSearch) {
+      setIsSearchFocused(false);
+      inputRef.current?.blur();
+      return;
+    }
+    // Always-on search keeps its current results/loading state on outside clicks.
+    if (showSearch && !alwaysOnSearch) {
       closeSearch();
     }
   };
@@ -455,7 +538,8 @@ function Search({
   }, {});
 
   const setEnterSearchData = useCallback(
-    debounce((value) => {
+    debounce((value, searchGeneration) => {
+      if (searchGeneration !== searchGenerationRef.current) return;
       if (!showSearch) {
         setShowSearch(true);
       }
@@ -471,7 +555,7 @@ function Search({
     setSearchText(value);
     setHasInputValue(value.length > 0);
     // Call debounced search function
-    setEnterSearchData(value);
+    setEnterSearchData(value, searchGenerationRef.current);
   };
   const redirectToProduct = (link = "/", searchQuery = "") => {
     storeSearchHistory(searchQuery);
@@ -486,6 +570,8 @@ function Search({
     // When alwaysOnSearch is enabled, clear all search data and hide suggestions
     // but keep the search input visible
     if (alwaysOnSearch) {
+      setIsDropdownDismissed(true);
+      setIsSearchFocused(false);
       setShowSearchSuggestions(false);
       setSearchData([]);
       setCollectionsData([]);
@@ -521,7 +607,10 @@ function Search({
     !currentInputValue &&
     recentSearches.length > 0;
   const shouldShowSuggestions =
-    shouldShowSearchHistory || searchText?.length > 2;
+    showSearch &&
+    (!alwaysOnSearch || !isDropdownDismissed) &&
+    (!stickyMobileSearch || isSearchFocused) &&
+    (shouldShowSearchHistory || searchText?.length > 2);
   const shouldShowSearchResults =
     !shouldShowSearchHistory && showSearchSuggestions;
 
@@ -573,8 +662,8 @@ function Search({
       <OutsideClickHandler onOutsideClick={handleOutsideClick}>
         <motion.div
           data-role="search-overlay"
-          className={`${styles.search} ${customSearchClass}`}
-          initial={{ scaleY: 0, opacity: 0 }}
+          className={`${styles.search} ${stickyMobileSearch ? styles.stickyMobileSearch : ""} ${customSearchClass}`}
+          initial={stickyMobileSearch ? false : { scaleY: 0, opacity: 0 }}
           animate={{
             scaleY: showSearch ? 1 : 0,
             opacity: showSearch ? 1 : 0,
@@ -588,10 +677,22 @@ function Search({
             className={`${styles.search__wrapper} ${customSearchWrapperClass}`}
           >
             <div className={styles.search__input}>
+              {stickyMobileSearch && (
+                <button
+                  type="button"
+                  className={styles.stickySearchSubmit}
+                  aria-label={t("resource.facets.search")}
+                  onClick={() => runSearch(inputRef.current?.value)}
+                >
+                  <InputSearchIcon />
+                </button>
+              )}
               <input
                 ref={inputRef}
                 className={`${styles["search__input--text"]} ${isSearchFocused ? styles["search__input--removeSpace"] : ""}`.trim()}
                 type="text"
+                inputMode={stickyMobileSearch ? "search" : undefined}
+                enterKeyHint={stickyMobileSearch ? "search" : undefined}
                 id="searchInput"
                 autoComplete="off"
                 defaultValue={searchText}
@@ -603,6 +704,7 @@ function Search({
                   runSearch(e.target?.value)
                 }
                 onFocus={() => {
+                  setIsDropdownDismissed(false);
                   setIsSearchFocused(true);
                   if (alwaysOnSearch && !showSearch) setShowSearch(true);
                 }}

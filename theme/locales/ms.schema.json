@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Logo Pengaki Ketinggian Maks (Mudah Alih)",
         "footer_logo_max_height_desktop": "Logo Pengaki Ketinggian Maks (Desktop)",
         "open_same_tab": "Buka pautan sosial dalam tab yang sama",
-        "open_same_tab_info": "Periksa ini untuk membuka pautan media sosial dalam tab yang sama dan bukannya yang baru"
+        "open_same_tab_info": "Periksa ini untuk membuka pautan media sosial dalam tab yang sama dan bukannya yang baru",
+        "footer_nav_link_target": "Buka pautan navigasi pengaki dalam",
+        "footer_nav_link_target_info": "Pilih tempat pautan menu pengaki dibuka. \"Ikut tetapan pautan sosial\" mengekalkan tingkah laku sebelumnya: pautan pengaki dibuka dalam tab baharu apabila \"Buka pautan sosial dalam tab yang sama\" ditandakan.",
+        "footer_nav_link_target_inherit": "Ikut tetapan pautan sosial",
+        "footer_nav_link_target_same_tab": "Tab yang sama",
+        "footer_nav_link_target_new_tab": "Tab baharu"
       },
       "cart_and_button_configuration": {
         "cart_options": "Pilihan Troli",

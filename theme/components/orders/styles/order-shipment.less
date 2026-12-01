@@ -293,3 +293,24 @@
     content: "Cancel Payment";
   }
 }
+
+// Match the theme buttons in the My Orders cancellation dialog.
+.orderWrapper {
+  [aria-labelledby="cancel-order-modal-title"] > div:last-child > button {
+    border-color: @ButtonPrimary;
+
+    &:first-child {
+      background: @ButtonSecondary;
+      color: @ButtonPrimary;
+    }
+
+    &:last-child {
+      background: @ButtonPrimary;
+      color: @ButtonSecondary;
+    }
+
+    &:focus-visible {
+      outline-color: @ButtonPrimary;
+    }
+  }
+}

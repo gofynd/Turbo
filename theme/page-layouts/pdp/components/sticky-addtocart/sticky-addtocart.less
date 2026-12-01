@@ -54,6 +54,9 @@
     border: 1px solid @DividerStokes;
     &--selected {
       background-color: @ThemeAccentL3;
+      // Border keeps the selection visible when the accent tint matches the
+      // page background (e.g. theme_accent #ffffff makes L3 white-on-white).
+      border-color: @ButtonPrimary;
     }
     &--disabled {
       text-decoration-line: line-through;

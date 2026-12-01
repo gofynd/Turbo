@@ -36,6 +36,7 @@ function DeliveryInfo({
   isCrossBorderOrder = false,
   onPincodeChange,
   pincodeShakeTrigger = 0,
+  isPriceLoading = false,
 }) {
   const { t } = useGlobalTranslation("translation");
   const { language, countryCode } = useGlobalStore(fpi.getters.i18N_DETAILS);
@@ -50,6 +51,10 @@ function DeliveryInfo({
     fpi,
   });
   const { displayName, maxLength, validatePincode } = pincodeInput;
+
+  useEffect(() => {
+    setPostCode(pincode || "");
+  }, [pincode, countryCode]);
 
   // Use prop value if provided, otherwise use from hook
   const shouldHideDeliveryPromise =
@@ -72,7 +77,7 @@ function DeliveryInfo({
     setTatMessage(getFormattedPromise(deliveryPromise));
   };
 
-  function changePostCode(pincode) {
+  async function changePostCode(pincode) {
     setPostCode(pincode);
     setTatMessage("");
     setPincodeErrorMessage("");
@@ -81,13 +86,17 @@ function DeliveryInfo({
     const isValid = validatePincode(pincode);
     if (isValid === true) {
       setPincodeLoading(true);
-      checkPincode(pincode);
+      try {
+        await checkPincode(pincode);
+      } finally {
+        setPincodeLoading(false);
+      }
     } else {
       setPincodeLoading(false);
     }
   }
 
-  const handlePincodeSubmit = (pincode) => {
+  const handlePincodeSubmit = async (pincode) => {
     setTatMessage("");
     const result = validatePincode(pincode);
     if (result !== true) {
@@ -96,7 +105,11 @@ function DeliveryInfo({
     }
     setPincodeErrorMessage("");
     setPincodeLoading(true);
-    checkPincode(pincode);
+    try {
+      await checkPincode(pincode);
+    } finally {
+      setPincodeLoading(false);
+    }
   };
 
   const deliveryLoc = () => {
@@ -201,7 +214,7 @@ function DeliveryInfo({
             <div
               className={`${styles.deliveryDate} ${styles.dateInfoContainer}`}
             >
-              {pincodeLoading ? (
+              {pincodeLoading || isPriceLoading ? (
                 <Shimmer height="16px" width="50%" />
               ) : (
                 isValidDeliveryLocation &&

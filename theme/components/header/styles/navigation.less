@@ -55,6 +55,12 @@
   height: 32px;
   fill: @HeaderIcon !important;
 }
+.backIcon {
+  color: @HeaderIcon;
+  [dir="rtl"] & {
+    transform: rotate(180deg);
+  }
+}
 .nav {
   @media @desktop {
     .l1NavigationList {
@@ -259,13 +265,18 @@
   }
   &__footer {
     padding: 16px;
+    @media @mobile {
+      [data-mobile-footer="true"] .sidebar & {
+        padding-bottom: calc(16px + var(--mobile-nav-height, 56px));
+      }
+    }
     &--item {
       padding: 8px 0;
       .column-gap(8px);
       color: @TextHeading;
       cursor: pointer;
     }
-    .hideAccountOnMobile {
+    .hideFooterItemOnMobile {
       @media @mobile {
         display: none !important;
       }

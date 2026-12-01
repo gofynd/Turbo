@@ -7,7 +7,7 @@ import { fetchCartDetails } from "../cart/useCart";
 import { useGlobalTranslation } from "fdk-core/utils";
 import dayjs from "dayjs";
 import { useSnackbar, useThemeConfig } from "../../helper/hooks";
-import { translateDynamicLabel } from "../../helper/utils";
+import { translateDynamicLabel, executeAddToCart } from "../../helper/utils";
 
 const useOrdersListing = (fpi) => {
   const { t } = useGlobalTranslation("translation");
@@ -148,7 +148,7 @@ const useOrdersListing = (fpi) => {
         items: itemsPayload,
       },
     };
-    fpi.executeGQL(ADD_TO_CART, payload).then((outRes) => {
+    executeAddToCart(fpi, ADD_TO_CART, payload).then((outRes) => {
       if (outRes?.data?.addItemsToCart?.success) {
         fpi.executeGQL(CART_ITEMS_COUNT, null).then((res) => {
           showSnackbar(

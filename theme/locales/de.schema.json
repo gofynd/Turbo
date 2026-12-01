@@ -176,7 +176,12 @@
         "footer_logo_max_height_mobile": "Maximale Höhe des Fußzeilenlogos (mobil)",
         "footer_logo_max_height_desktop": "Maximale Höhe des Fußzeilenlogos (Desktop)",
         "open_same_tab": "Öffnen Sie soziale Links auf derselben Registerkarte",
-        "open_same_tab_info": "Sehen Sie sich dies an, um soziale Medien Links auf derselben Registerkarte anstelle eines neuen zu öffnen"
+        "open_same_tab_info": "Sehen Sie sich dies an, um soziale Medien Links auf derselben Registerkarte anstelle eines neuen zu öffnen",
+        "footer_nav_link_target": "Footer-Navigationslinks öffnen in",
+        "footer_nav_link_target_info": "Wählen Sie, wo Footer-Menülinks geöffnet werden. „Einstellung für soziale Links folgen“ behält das bisherige Verhalten bei: Footer-Links öffnen sich in einem neuen Tab, wenn „Öffnen Sie soziale Links auf derselben Registerkarte“ aktiviert ist.",
+        "footer_nav_link_target_inherit": "Einstellung für soziale Links folgen",
+        "footer_nav_link_target_same_tab": "Gleicher Tab",
+        "footer_nav_link_target_new_tab": "Neuer Tab"
       },
       "cart_and_button_configuration": {
         "cart_options": "Warenkorb-Optionen",

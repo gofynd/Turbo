@@ -11,6 +11,11 @@ import ShipmentAddress from "@gofynd/theme-template/components/shipment-address/
 import "@gofynd/theme-template/components/shipment-address/shipment-address.css";
 import PaymentDetailCard from "@gofynd/theme-template/components/payment-detail-card/payment-detail-card";
 import "@gofynd/theme-template/components/payment-detail-card/payment-detail-card.css";
+import CancelOrderModal from "@gofynd/theme-template/components/cancel-order-modal/cancel-order-modal";
+import "@gofynd/theme-template/components/cancel-order-modal/cancel-order-modal.css";
+import useOrderPending from "../page-layouts/order-pending/useOrderPending";
+import paymentStyles from "../components/orders/styles/order-shipment.less";
+import { ORDER_BY_ID } from "../queries/checkoutQuery";
 import useShipmentDetails from "../page-layouts/orders/useShipmentDetails";
 import EmptyState from "../components/empty-state/empty-state";
 import Loader from "../components/loader/loader";
@@ -24,7 +29,11 @@ import OrderDeliveryIcon from "../assets/images/order-delivery.svg";
 import CrossIcon from "../assets/images/cross-black.svg";
 import DefaultImage from "../assets/images/default-image.svg";
 import ExchangeIcon from "../assets/images/exchange.svg";
-import { detectMobileWidth, translateDynamicLabel } from "../helper/utils";
+import {
+  detectMobileWidth,
+  translateDynamicLabel,
+  executeAddToCart,
+} from "../helper/utils";
 import ScheduleIcon from "../../theme/assets/images/schedule.svg";
 import OrderPendingIcon from "../assets/images/order-pending.svg";
 import { getGroupedShipmentBags } from "../helper/utils";
@@ -59,8 +68,368 @@ import ContacRefundSupport from "../components/contact-refund-support/contact-re
 import RefundSummary from "../components/refund-summary/refund-summary";
 import Breadcrumb from "../components/breadcrumb/breadcrumb";
 
+function normalizeIdentifier(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .trim();
+}
+
+function isSplitPaymentPendingShipment(shipment) {
+  const status = normalizeIdentifier(
+    `${shipment?.shipment_status?.value || ""} ${
+      shipment?.shipment_status?.title || ""
+    }`
+  );
+
+  return (
+    status.includes("split payment pending") ||
+    (status.includes("split") &&
+      status.includes("payment") &&
+      status.includes("pending"))
+  );
+}
+
+function getNumericAmount(value) {
+  const amount = Number(String(value ?? "").replace(/[^\d.]/g, ""));
+
+  return Number.isFinite(amount) ? amount : 0;
+}
+
+function getOrderBreakupItem(orderData, matchers = []) {
+  const normalizedMatchers = matchers.map(normalizeIdentifier);
+
+  return orderData?.breakup_values?.find((item) => {
+    const identifiers = [item?.key, item?.name, item?.display].map(
+      normalizeIdentifier
+    );
+
+    return identifiers.some((identifier) =>
+      normalizedMatchers.includes(identifier)
+    );
+  });
+}
+
+function mergePaymentInfoAmount(existingPaymentInfo, paymentInfo) {
+  if (!existingPaymentInfo) {
+    return {
+      ...paymentInfo,
+      amount: Number(paymentInfo?.amount) || 0,
+    };
+  }
+
+  return {
+    ...paymentInfo,
+    ...existingPaymentInfo,
+    amount:
+      (Number(existingPaymentInfo?.amount) || 0) +
+      (Number(paymentInfo?.amount) || 0),
+    currency_code:
+      existingPaymentInfo?.currency_code || paymentInfo?.currency_code,
+    currency_symbol:
+      existingPaymentInfo?.currency_symbol || paymentInfo?.currency_symbol,
+    logo: existingPaymentInfo?.logo || paymentInfo?.logo,
+  };
+}
+
+function getOrderPaymentInfos(orderData) {
+  if (!orderData?.shipments?.length) {
+    return (orderData?.payment_info || []).filter(Boolean);
+  }
+
+  const paymentInfosBySplitIndex = [];
+
+  (orderData?.shipments || []).forEach((shipment) => {
+    (shipment?.payment_info || [])
+      .filter(Boolean)
+      .forEach((paymentInfo, index) => {
+        paymentInfosBySplitIndex[index] = mergePaymentInfoAmount(
+          paymentInfosBySplitIndex[index],
+          paymentInfo
+        );
+      });
+  });
+
+  return paymentInfosBySplitIndex.filter(Boolean);
+}
+
+function isCompletedPayment(paymentInfo) {
+  const status = normalizeIdentifier(paymentInfo?.status);
+
+  return ["paid", "success", "successful", "complete", "completed"].includes(
+    status
+  );
+}
+
+function getOrderTotalAmount(orderData) {
+  const shipmentTotal = (orderData?.shipments || []).reduce(
+    (total, shipment) =>
+      total +
+      (Number(shipment?.prices?.price_effective) ||
+        Number(shipment?.total_details?.total_price) ||
+        0),
+    0
+  );
+
+  if (shipmentTotal) {
+    return shipmentTotal;
+  }
+
+  const totalBreakup = getOrderBreakupItem(orderData, ["total"]);
+
+  if (totalBreakup?.value !== undefined && totalBreakup?.value !== null) {
+    return Number(totalBreakup.value) || 0;
+  }
+
+  return getOrderPaymentInfos(orderData).reduce(
+    (total, paymentInfo) => total + (Number(paymentInfo?.amount) || 0),
+    0
+  );
+}
+
+function getOrderPaidAmount(orderData) {
+  const pricePaidAmount = (orderData?.shipments || []).reduce(
+    (total, shipment) => total + (Number(shipment?.prices?.amount_paid) || 0),
+    0
+  );
+
+  if (pricePaidAmount) {
+    return pricePaidAmount;
+  }
+
+  return getOrderPaymentInfos(orderData)
+    .filter(isCompletedPayment)
+    .reduce(
+      (total, paymentInfo) => total + (Number(paymentInfo?.amount) || 0),
+      0
+    );
+}
+
+function getObjectValue(source, keys = []) {
+  if (!source || typeof source !== "object") {
+    return undefined;
+  }
+
+  const normalizedKeys = keys.map(normalizeIdentifier);
+  const matchedKey = Object.keys(source).find((key) =>
+    normalizedKeys.includes(normalizeIdentifier(key))
+  );
+
+  return matchedKey ? source[matchedKey] : undefined;
+}
+
+function getSplitTotalCount(orderData) {
+  const sources = [
+    orderData,
+    orderData?.meta,
+    orderData?.custom_meta,
+    ...(orderData?.shipments || []).flatMap((shipment) => [
+      shipment,
+      shipment?.meta,
+      shipment?.custom_meta,
+      shipment?.payment,
+    ]),
+  ];
+  const splitCount = sources
+    .map((source) =>
+      getNumericAmount(
+        getObjectValue(source, [
+          "total_splits",
+          "total_splits_allowed",
+          "split_count",
+          "splitCount",
+        ])
+      )
+    )
+    .find((value) => value > 0);
+
+  if (splitCount) {
+    return splitCount;
+  }
+
+  const paymentInfoCount = getOrderPaymentInfos(orderData).length;
+
+  return paymentInfoCount ? paymentInfoCount + 1 : 0;
+}
+
+function getSplitRemainingAmount(orderData) {
+  const sources = [
+    orderData,
+    orderData?.meta,
+    orderData?.custom_meta,
+    ...(orderData?.shipments || []).flatMap((shipment) => [
+      shipment,
+      shipment?.meta,
+      shipment?.custom_meta,
+      shipment?.payment,
+    ]),
+  ];
+  const responseRemainingAmount = sources
+    .map((source) =>
+      getNumericAmount(getObjectValue(source, ["remaining_amount"]))
+    )
+    .find((value) => value > 0);
+
+  if (responseRemainingAmount) {
+    return responseRemainingAmount;
+  }
+
+  return Math.max(
+    getOrderTotalAmount(orderData) - getOrderPaidAmount(orderData),
+    0
+  );
+}
+
+function getOrderAddressId(orderData) {
+  const shipmentWithAddress = (orderData?.shipments || []).find(
+    (shipment) => shipment?.delivery_address || shipment?.delivery_address_id
+  );
+  const deliveryAddress = shipmentWithAddress?.delivery_address || {};
+
+  return (
+    deliveryAddress?.id ||
+    deliveryAddress?.address_id ||
+    shipmentWithAddress?.delivery_address_id ||
+    orderData?.delivery_address_id ||
+    orderData?.address_id ||
+    ""
+  );
+}
+
+function OrderDetailsPaymentActions({ orderInfo }) {
+  const fpi = useFPI();
+  const navigate = useNavigate();
+  const { showSnackbar } = useSnackbar();
+  const [resumingShipmentId, setResumingShipmentId] = useState("");
+  const [isCancelPaymentModalOpen, setIsCancelPaymentModalOpen] =
+    useState(false);
+  const { cancelOrder, isCancellingOrder } = useOrderPending({
+    orderData: orderInfo,
+  });
+
+  const splitPaymentPendingShipment = orderInfo?.shipments?.find(
+    isSplitPaymentPendingShipment
+  );
+  const isProcessRemainingAmountLoading =
+    resumingShipmentId ===
+    (splitPaymentPendingShipment?.shipment_id || orderInfo?.order_id);
+
+  const handleProcessRemainingAmount = async (event, shipment) => {
+    event.stopPropagation();
+
+    const orderId = orderInfo?.order_id || shipment?.order_id;
+
+    if (!orderId) {
+      showSnackbar("Unable to process remaining amount right now", "error");
+      return;
+    }
+
+    setResumingShipmentId(shipment?.shipment_id || orderId);
+
+    try {
+      const res = await fpi.executeGQL(ORDER_BY_ID, { orderId });
+      const orderData = res?.data?.order || orderInfo || {};
+      const remainingAmount = getSplitRemainingAmount(orderData);
+      const totalAmount = getOrderTotalAmount(orderData);
+      const totalSplits = getSplitTotalCount(orderData);
+      const addressId = getOrderAddressId(orderData);
+      const checkoutId =
+        orderData?.checkout_id ||
+        orderData?.checkoutId ||
+        orderData?.cart_id ||
+        orderData?.cartId ||
+        orderId;
+      const cartId =
+        orderData?.cart_id ||
+        orderData?.cartId ||
+        orderData?.checkout_id ||
+        orderData?.checkoutId ||
+        checkoutId;
+      const params = new URLSearchParams({
+        resumeSplit: "true",
+        splitPay: "true",
+        order_id: orderId,
+        split_order_id: orderId,
+      });
+      const setOptionalParam = (key, value) => {
+        if (value !== undefined && value !== null && String(value).trim()) {
+          params.set(key, String(value));
+        }
+      };
+
+      setOptionalParam("id", cartId);
+      setOptionalParam("checkout_id", checkoutId);
+      setOptionalParam("address_id", addressId);
+      setOptionalParam("billing_address_id", addressId);
+      setOptionalParam("remaining_amount", remainingAmount);
+      setOptionalParam("total_amount", totalAmount);
+      setOptionalParam("total_splits", totalSplits);
+
+      navigate(`/cart/checkout?${params.toString()}`);
+    } catch (error) {
+      showSnackbar("Unable to process remaining amount right now", "error");
+    } finally {
+      setResumingShipmentId("");
+    }
+  };
+
+  const handleCancelPaymentClick = (event) => {
+    event.stopPropagation();
+    setIsCancelPaymentModalOpen(true);
+  };
+
+  const handleCancelPaymentConfirm = async () => {
+    try {
+      await cancelOrder();
+      setIsCancelPaymentModalOpen(false);
+    } catch (error) {
+      // useOrderPending owns the user-facing snackbar.
+    }
+  };
+
+  const paymentActions = splitPaymentPendingShipment && (
+    <div className={paymentStyles.splitPaymentActions}>
+      <button
+        className={paymentStyles.cancelPaymentButton}
+        disabled={isCancellingOrder}
+        onClick={handleCancelPaymentClick}
+        type="button"
+      >
+        Cancel Payment
+      </button>
+      <button
+        className={paymentStyles.processRemainingButton}
+        disabled={isProcessRemainingAmountLoading}
+        onClick={(event) =>
+          handleProcessRemainingAmount(event, splitPaymentPendingShipment)
+        }
+        type="button"
+      >
+        {isProcessRemainingAmountLoading ? "Processing..." : "Retry Payment"}
+      </button>
+    </div>
+  );
+
+  const cancelPaymentModal = (
+    <CancelOrderModal
+      confirmLabel={isCancellingOrder ? "Cancelling..." : "yes"}
+      isOpen={isCancelPaymentModalOpen}
+      onClose={() => setIsCancelPaymentModalOpen(false)}
+      onConfirm={handleCancelPaymentConfirm}
+    />
+  );
+
+  return (
+    <>
+      {paymentActions}
+      <div className={styles.cancelPaymentModal}>{cancelPaymentModal}</div>
+    </>
+  );
+}
+
 export function Component({ blocks, globalConfig, fpi }) {
   const { t } = useGlobalTranslation("translation");
+  const allowBulkCancellation = globalConfig?.allow_bulk_cancellation === true;
   const navigate = useNavigate();
   const location = useLocation();
   const { fulfillment_option } = useGlobalStore(fpi.getters.APP_FEATURES);
@@ -73,9 +442,33 @@ export function Component({ blocks, globalConfig, fpi }) {
     showPolling,
     attempts,
   } = useShipmentDetails(fpi);
+  const [splitPaymentOrder, setSplitPaymentOrder] = useState(null);
+  const isSplitPaymentPending = isSplitPaymentPendingShipment(shipmentDetails);
+  const splitPaymentOrderId = shipmentDetails?.order_id;
+
+  useEffect(() => {
+    let active = true;
+    setSplitPaymentOrder(null);
+    if (isSplitPaymentPending && splitPaymentOrderId) {
+      fpi
+        .executeGQL(ORDER_BY_ID, { orderId: splitPaymentOrderId })
+        .then((response) => {
+          if (active) setSplitPaymentOrder(response?.data?.order || null);
+        })
+        .catch(() => {
+          if (active)
+            showSnackbar("Unable to load payment actions right now", "error");
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [fpi, isSplitPaymentPending, splitPaymentOrderId]);
+
   const [initial, setInitial] = useState(true);
   const [show, setShow] = useState(false);
   const [selectId, setSelectId] = useState("");
+  const [selectedBagIds, setSelectedBagIds] = useState([]);
   const [goToLink, setGoToLink] = useState("");
   const [isMobile, setIsMobile] = useState(detectMobileWidth());
   useEffect(() => {
@@ -140,24 +533,45 @@ export function Component({ blocks, globalConfig, fpi }) {
     setGoToLink(item.link);
 
     if (isOpeningCancellation) {
-      setSelectId(shipmentBags?.[0]?.id ?? "");
+      setSelectedBagIds([]);
+      setSelectId("");
     } else if (!initial) {
       setSelectId("");
+      setSelectedBagIds([]);
     }
   };
 
   const goToReasons = () => {
     if (shipmentDetails?.can_cancel || shipmentDetails?.can_return) {
       const querParams = new URLSearchParams(location.search);
+      const isCancellation = goToLink.includes("/cancel");
+      querParams.delete("selectedBagId");
+      querParams.delete("selectedBagIds");
+      if (
+        isCancellation &&
+        allowBulkCancellation &&
+        selectedBagIds.length > 1
+      ) {
+        querParams.set("selectedBagIds", selectedBagIds.join(","));
+        navigate(
+          goToLink + (querParams?.toString() ? `?${querParams.toString()}` : "")
+        );
+        return;
+      }
+
       // Include the parent bag and all its free gift children
-      const bagIdsToCancel = [selectId];
-      const freeGifts = freeGiftGroups?.[selectId] || [];
-      freeGifts.forEach((gift) => {
-        if (gift?.id) {
-          bagIdsToCancel.push(gift.id);
-        }
-      });
-      querParams.set("selectedBagId", bagIdsToCancel.join(","));
+      const bagIdsToCancel = [
+        isCancellation && allowBulkCancellation ? selectedBagIds[0] : selectId,
+      ];
+      if (isCancellation) {
+        const freeGifts = freeGiftGroups?.[bagIdsToCancel[0]] || [];
+        freeGifts.forEach((gift) => {
+          if (gift?.id) bagIdsToCancel.push(gift.id);
+        });
+        querParams.set("selectedBagId", bagIdsToCancel.join(","));
+      } else {
+        querParams.set("selectedBagId", selectId);
+      }
       navigate(
         goToLink + (querParams?.toString() ? `?${querParams.toString()}` : "")
       );
@@ -165,12 +579,49 @@ export function Component({ blocks, globalConfig, fpi }) {
   };
 
   const onselectreason = (id) => {
-    setSelectId(id);
+    if (!initial && goToLink.includes("/cancel") && allowBulkCancellation) {
+      setSelectedBagIds((current) =>
+        current.some((bagId) => String(bagId) === String(id))
+          ? current.filter((bagId) => String(bagId) !== String(id))
+          : [...current, id]
+      );
+    } else {
+      setSelectId(id);
+    }
+  };
+
+  const isCancelSelectionMode = !initial && goToLink.includes("/cancel");
+  const isBulkCancelMode = allowBulkCancellation && isCancelSelectionMode;
+
+  // Same eligibility rules ShipmentItem uses to render a checkbox per bag
+  const bulkCancelEligibleIds = useMemo(() => {
+    if (!isBulkCancelMode) return [];
+    const isTrue = (value) => value === true || value === "true";
+    const status = shipmentDetails?.shipment_status;
+    const isPlaced =
+      String(status?.title || "").toLowerCase() === "placed" ||
+      String(status?.value || "").toLowerCase() === "placed";
+    if (!isTrue(shipmentDetails?.can_cancel) || !isPlaced) return [];
+    return (shipmentBags || [])
+      .filter((bag) => isTrue(bag?.can_cancel))
+      .map((bag) => bag.id);
+  }, [isBulkCancelMode, shipmentDetails, shipmentBags]);
+
+  const isAllSelected =
+    bulkCancelEligibleIds.length > 0 &&
+    bulkCancelEligibleIds.every((id) =>
+      selectedBagIds.some((selected) => String(selected) === String(id))
+    );
+
+  const onSelectAllToggle = () => {
+    setSelectedBagIds(isAllSelected ? [] : [...bulkCancelEligibleIds]);
   };
 
   const btndisable = useMemo(() => {
-    return !!selectId;
-  }, [selectId]);
+    return goToLink.includes("/cancel") && allowBulkCancellation
+      ? selectedBagIds.length > 0
+      : !!selectId;
+  }, [goToLink, selectId, selectedBagIds, allowBulkCancellation]);
 
   const showMore = () => {
     setShow(true);
@@ -241,6 +692,9 @@ export function Component({ blocks, globalConfig, fpi }) {
       (item) =>
         item.payment_mode === "COD" || item.payment_mode === "NON_PREPAID"
     ) && shipmentDetails?.delivery_date === null;
+
+  const isSplitPaymentOrder =
+    shipmentDetails?.order?.meta?.is_split_payment_order === true;
 
   const isRefundCompleted = (refundStatus) =>
     refundStatus?.status === "refund_completed";
@@ -367,7 +821,7 @@ export function Component({ blocks, globalConfig, fpi }) {
         },
       };
 
-      const outRes = await fpi.executeGQL(ADD_TO_CART, payload);
+      const outRes = await executeAddToCart(fpi, ADD_TO_CART, payload);
 
       if (outRes?.data?.addItemsToCart?.success) {
         fetchCartDetails(fpi);
@@ -423,7 +877,11 @@ export function Component({ blocks, globalConfig, fpi }) {
                         <>
                           <div className={styles.orderIdWrapper}>
                             <div
-                              className={`${styles.shipmentHeader}`}
+                              className={`${styles.shipmentHeader} ${
+                                isCancelSelectionMode
+                                  ? styles.withSelectAll
+                                  : ""
+                              }`}
                               key={key}
                             >
                               <div className="flexCenter">
@@ -432,6 +890,15 @@ export function Component({ blocks, globalConfig, fpi }) {
                               <div className={styles.title}>
                                 {shipmentDetails?.shipment_id}
                               </div>
+
+                              {isCancelSelectionMode &&
+                                shipmentDetails?.shipment_status && (
+                                  <div className={styles.headerStatus}>
+                                    <span>
+                                      {shipmentDetails?.shipment_status?.title}
+                                    </span>
+                                  </div>
+                                )}
                             </div>
                             {exchangeShipmentTag && (
                               <div className={styles.exchangeBadge}>
@@ -441,85 +908,114 @@ export function Component({ blocks, globalConfig, fpi }) {
                                 </span>
                               </div>
                             )}
+                            {isSplitPaymentPending &&
+                              splitPaymentOrder?.order_id ===
+                                splitPaymentOrderId && (
+                                <div className={styles.splitPaymentActions}>
+                                  <OrderDetailsPaymentActions
+                                    orderInfo={splitPaymentOrder}
+                                  />
+                                </div>
+                              )}
                           </div>
-                          {shipmentDetails?.shipment_status && (
-                            <div className={styles.reattemptButtonCont}>
-                              <div
-                                className={
-                                  shipmentDetails?.shipment_status?.value ===
-                                  "cancelled"
-                                    ? styles.cancelledStatus
-                                    : shipmentDetails?.shipment_status
-                                          ?.value === "return_processing"
-                                      ? styles.pendingContainer
-                                      : shipmentDetails?.shipment_status
-                                            ?.value ===
-                                          "delivery_attempt_failed"
-                                        ? styles.errorStatus
+                          {shipmentDetails?.shipment_status &&
+                            (!isCancelSelectionMode ||
+                              bulkCancelEligibleIds.length > 0) && (
+                              <div className={styles.reattemptButtonCont}>
+                                {bulkCancelEligibleIds.length > 0 ? (
+                                  <label
+                                    className={styles.selectAll}
+                                    htmlFor="bulk-cancel-select-all"
+                                  >
+                                    <input
+                                      id="bulk-cancel-select-all"
+                                      type="checkbox"
+                                      checked={isAllSelected}
+                                      onChange={onSelectAllToggle}
+                                    />
+                                    <span>Select All</span>
+                                  </label>
+                                ) : (
+                                  <div
+                                    className={
+                                      shipmentDetails?.shipment_status
+                                        ?.value === "cancelled"
+                                        ? styles.cancelledStatus
                                         : shipmentDetails?.shipment_status
-                                              ?.value ===
-                                            "delivery_reattempt_requested"
-                                          ? styles.info
-                                          : styles.status
-                                }
-                              >
-                                <span>
-                                  {shipmentDetails?.shipment_status.title}
-                                </span>
-                              </div>
+                                              ?.value === "return_processing"
+                                          ? styles.pendingContainer
+                                          : shipmentDetails?.shipment_status
+                                                ?.value ===
+                                              "delivery_attempt_failed"
+                                            ? styles.errorStatus
+                                            : shipmentDetails?.shipment_status
+                                                  ?.value ===
+                                                "delivery_reattempt_requested"
+                                              ? styles.info
+                                              : styles.status
+                                    }
+                                  >
+                                    <span>
+                                      {shipmentDetails?.shipment_status.title}
+                                    </span>
+                                  </div>
+                                )}
 
-                              <div className={styles.buttonContainer}>
-                                {shipmentDetails?.shipment_status?.value ===
-                                  "delivery_attempt_failed" &&
-                                  shipmentDetails?.ndr_details
-                                    ?.allowed_delivery_window?.start_date &&
-                                  shipmentDetails?.ndr_details
-                                    ?.allowed_delivery_window?.end_date &&
-                                  shipmentDetails?.ndr_details
-                                    ?.show_ndr_form === true &&
-                                  !ndrWindowExhausted() && (
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        navigate(
-                                          `/reattempt/shipment/${shipmentDetails?.shipment_id}`
-                                        );
-                                      }}
-                                    >
-                                      REQUEST REATTEMPT
-                                    </button>
-                                  )}
-
-                                <div
-                                  className={`${styles.requestReattempt} ${
-                                    shipmentDetails?.shipment_status?.value ===
-                                    "delivery_reattempt_requested"
-                                      ? styles.deliveryReattemptRequested
-                                      : ""
-                                  }`}
-                                >
+                                <div className={styles.buttonContainer}>
                                   {shipmentDetails?.shipment_status?.value ===
-                                    "delivery_reattempt_requested" && (
-                                    <div
-                                      className={styles.scheduleIconContainer}
-                                    >
-                                      <div className={styles.scheduleIcon}>
-                                        <ScheduleIcon />
+                                    "delivery_attempt_failed" &&
+                                    shipmentDetails?.ndr_details
+                                      ?.allowed_delivery_window?.start_date &&
+                                    shipmentDetails?.ndr_details
+                                      ?.allowed_delivery_window?.end_date &&
+                                    shipmentDetails?.ndr_details
+                                      ?.show_ndr_form === true &&
+                                    !ndrWindowExhausted() && (
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          navigate(
+                                            `/reattempt/shipment/${shipmentDetails?.shipment_id}`
+                                          );
+                                        }}
+                                      >
+                                        REQUEST REATTEMPT
+                                      </button>
+                                    )}
+
+                                  <div
+                                    className={`${styles.requestReattempt} ${
+                                      shipmentDetails?.shipment_status
+                                        ?.value ===
+                                      "delivery_reattempt_requested"
+                                        ? styles.deliveryReattemptRequested
+                                        : ""
+                                    }`}
+                                  >
+                                    {shipmentDetails?.shipment_status?.value ===
+                                      "delivery_reattempt_requested" && (
+                                      <div
+                                        className={styles.scheduleIconContainer}
+                                      >
+                                        <div className={styles.scheduleIcon}>
+                                          <ScheduleIcon />
+                                        </div>
+                                        <div
+                                          className={styles.scheduleIconText}
+                                        >
+                                          {shipmentDetails?.ndr_details
+                                            ?.delivery_scheduled_date &&
+                                            `Delivery Reattempt On ${formatUTCToDateString(
+                                              shipmentDetails?.ndr_details
+                                                ?.delivery_scheduled_date
+                                            )}`}
+                                        </div>
                                       </div>
-                                      <div className={styles.scheduleIconText}>
-                                        {shipmentDetails?.ndr_details
-                                          ?.delivery_scheduled_date &&
-                                          `Delivery Reattempt On ${formatUTCToDateString(
-                                            shipmentDetails?.ndr_details
-                                              ?.delivery_scheduled_date
-                                          )}`}
-                                      </div>
-                                    </div>
-                                  )}
+                                    )}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          )}
+                            )}
                         </>
                       );
 
@@ -553,6 +1049,12 @@ export function Component({ blocks, globalConfig, fpi }) {
                                       shipmentDetails?.delivery_address
                                     }
                                     selectId={selectId}
+                                    selectedIds={selectedBagIds}
+                                    multiSelect={
+                                      allowBulkCancellation &&
+                                      !initial &&
+                                      goToLink.includes("/cancel")
+                                    }
                                     type="my-orders"
                                     shipmentDetails={shipmentDetails}
                                     globalConfig={globalConfig}
@@ -750,7 +1252,8 @@ export function Component({ blocks, globalConfig, fpi }) {
                         <>
                           {initial &&
                             shipmentDetails?.refund_modes?.length !== 0 &&
-                            !isCODAndNoDeliveryDate && (
+                            (!isCODAndNoDeliveryDate ||
+                              isSplitPaymentOrder) && (
                               <div className={styles.refundModesContainer}>
                                 <div className={styles.totalRefundContainer}>
                                   <RefundSummary
@@ -1166,6 +1669,7 @@ export function Component({ blocks, globalConfig, fpi }) {
                   onClick={() => {
                     setInitial(true);
                     setSelectId("");
+                    setSelectedBagIds([]);
                   }}
                 >
                   {t("resource.facets.cancel")}

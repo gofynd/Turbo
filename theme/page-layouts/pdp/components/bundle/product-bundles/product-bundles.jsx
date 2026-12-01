@@ -1,6 +1,6 @@
 import React from "react";
 import { useGlobalStore, useGlobalTranslation } from "fdk-core/utils";
-import { translateDynamicLabel } from "../../../../../helper/utils";
+import { translateDynamicLabel, executeAddToCart } from "../../../../../helper/utils";
 import {
   PRODUCT_DETAILS_WITH_SIZE,
   ADD_TO_CART,
@@ -95,7 +95,7 @@ export default function ProductBundles({
           },
         };
         const { data: addToCartData, errors: addToCartErrors } =
-          await fpi.executeGQL(ADD_TO_CART, payload);
+          await executeAddToCart(fpi, ADD_TO_CART, payload);
         if (addToCartErrors || !addToCartData?.addItemsToCart?.success) {
           throw (
             translateDynamicLabel(addToCartErrors?.[0]?.message, t) ||
